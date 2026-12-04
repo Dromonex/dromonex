@@ -9,7 +9,7 @@
 # Undo with uninstall.sh.
 #
 # Options: --lang zh-TW | en    language of the messages and of the reminder (default en)
-#          --limit 20000        the free single-output limit the reminder starts with, in characters
+#          --limit 0            the free single-output limit the reminder starts with, in characters (0: no limit)
 #          --contact TEXT       where to ask for a higher limit, shown in the reminder
 #          --gateway URL        the Dromonex gateway address
 #          --replace            replace or remove settings that would bypass Dromonex, without asking
@@ -35,7 +35,7 @@ t() {
         zh-TW:bad_code) printf '%s' '邀請碼應該以 dmx_ 開頭（請從 Dromonex 金鑰頁面複製）。沒有做任何變更。' ;;
         zh-TW:bad_contact) printf '%s' '聯絡方式必須是一行、最多 200 字。沒有做任何變更。' ;;
         zh-TW:bad_gateway) printf '%s' '閘道位址必須以 https:// 開頭。沒有做任何變更。' ;;
-        zh-TW:bad_limit) printf '%s' '上限必須是大於 0 的整數。沒有做任何變更。' ;;
+        zh-TW:bad_limit) printf '%s' '上限必須是 0 或更大的整數（0 表示不限）。沒有做任何變更。' ;;
         zh-TW:bad_number) printf '%s' '這個檔案裡有一個數字，這個安裝程式無法原樣寫回（%s）。沒有做任何變更。請把那個數字改成較簡單的寫法（例如 1.0 改成 1），再執行一次。' ;;
         zh-TW:bad_path) printf '%s' '設定資料夾的路徑含有單引號，這個安裝程式無法處理：%s。沒有做任何變更。' ;;
         zh-TW:bad_shape) printf '%s' '這個檔案在「%s」的內容格式不對。沒有做任何變更。請先修好它，再執行一次。' ;;
@@ -44,6 +44,7 @@ t() {
         zh-TW:ch_files) printf '%s' '  - 提醒程式放在：%s' ;;
         zh-TW:ch_precompact) printf '%s' '  - hooks.PreCompact：Dromonex 的壓縮指示' ;;
         zh-TW:ch_reminder) printf '%s' '  - hooks.PostToolUse：Dromonex 提醒（工具輸出超過你的免費上限時，在你的畫面上顯示一行，目前上限 %s 字；不花 token。每個對話的第一個工具輸出時，它會向 Dromonex 閘道查詢你目前的上限，只送出邀請碼和對話編號，不送輸出內容）' ;;
+        zh-TW:ch_reminder_none) printf '%s' '  - hooks.PostToolUse：Dromonex 提醒（工具輸出超過你的免費上限時，在你的畫面上顯示一行；不花 token。現在沒有上限，所以不會顯示。每個對話的第一個工具輸出時，它會向 Dromonex 閘道查詢你目前的上限，只送出邀請碼和對話編號，不送輸出內容）' ;;
         zh-TW:ch_removed) printf '%s' '  - 已移除 %s；移除程式會把它放回去' ;;
         zh-TW:ch_replaced) printf '%s' '  - 原本的 ANTHROPIC_BASE_URL（%s）已換掉；移除程式會把它放回去' ;;
         zh-TW:ch_window_kept) printf '%s' '  - autoCompactWindow：你原本設的是 %s，保留不動' ;;
@@ -95,7 +96,7 @@ t() {
         *:bad_code) printf '%s' 'The invite code should start with dmx_ (copy it from your Dromonex key page). Nothing was changed.' ;;
         *:bad_contact) printf '%s' 'The contact text must be one line of at most 200 characters. Nothing was changed.' ;;
         *:bad_gateway) printf '%s' 'The gateway address must start with https://. Nothing was changed.' ;;
-        *:bad_limit) printf '%s' 'The limit must be a whole number above 0. Nothing was changed.' ;;
+        *:bad_limit) printf '%s' 'The limit must be a whole number, 0 or more (0 means no limit). Nothing was changed.' ;;
         *:bad_number) printf '%s' 'This file has a number that this installer cannot write back exactly (%s). Nothing was changed. Write that number in a simpler form (for example 1 instead of 1.0), then run this again.' ;;
         *:bad_path) printf '%s' 'The settings folder path contains a single quote, which this installer cannot use: %s. Nothing was changed.' ;;
         *:bad_shape) printf '%s' 'This file has a value of an unexpected kind at "%s". Nothing was changed. Fix it, then run this again.' ;;
@@ -104,6 +105,7 @@ t() {
         *:ch_files) printf '%s' '  - reminder files: %s' ;;
         *:ch_precompact) printf '%s' '  - hooks.PreCompact: the Dromonex compaction instructions' ;;
         *:ch_reminder) printf '%s' '  - hooks.PostToolUse: the Dromonex reminder (one line on your screen when a tool output is longer than your free limit, now %s characters; it costs no tokens. At the first tool output of a session it asks the Dromonex gateway for your current limit, sending your invite code and the session id, nothing from the output)' ;;
+        *:ch_reminder_none) printf '%s' '  - hooks.PostToolUse: the Dromonex reminder (one line on your screen when a tool output is longer than your free limit; it costs no tokens. There is no limit now, so it shows nothing. At the first tool output of a session it asks the Dromonex gateway for your current limit, sending your invite code and the session id, nothing from the output)' ;;
         *:ch_removed) printf '%s' '  - removed %s; the uninstaller puts it back' ;;
         *:ch_replaced) printf '%s' '  - the earlier ANTHROPIC_BASE_URL (%s) was replaced; the uninstaller puts it back' ;;
         *:ch_window_kept) printf '%s' '  - autoCompactWindow: you already had %s, kept it' ;;
@@ -993,7 +995,7 @@ main() {
     umask 077
     CODE=""
     L=en
-    LIMIT=20000
+    LIMIT=0
     CONTACT=dromonex.com
     GATEWAY=https://gw.dromonex.com
     REPLACE=0
@@ -1027,7 +1029,7 @@ main() {
 
     # 1. Arguments
     case "$LIMIT" in
-        ''|*[!0-9]*|0*) say bad_limit; return 2 ;;
+        ''|*[!0-9]*|0?*) say bad_limit; return 2 ;;
     esac
     if [ ${#LIMIT} -gt 10 ]; then say bad_limit; return 2; fi
     GATEWAY=${GATEWAY%/}
@@ -1640,7 +1642,7 @@ DMX_EOF_REMINDER_JS
         *) say ch_window_kept "$(out_get window_value)" ;;
     esac
     say ch_precompact
-    say ch_reminder "$_limit_txt"
+    if [ "$LIMIT" = 0 ]; then say ch_reminder_none; else say ch_reminder "$_limit_txt"; fi
     say ch_files "$DIR"
     if [ -n "$_backup" ]; then say backup "$_backup"; say backup_note; else say no_backup; fi
     echo

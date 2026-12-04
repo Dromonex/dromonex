@@ -7,7 +7,7 @@
 # It asks for your invite code and your Anthropic API key without showing them. Undo with uninstall.ps1.
 #
 # Options: -Lang zh-TW | en    language of the messages and of the reminder (default en)
-#          -Limit 20000        the free single-output limit the reminder starts with, in characters
+#          -Limit 0            the free single-output limit the reminder starts with, in characters (0: no limit)
 #          -Contact TEXT       where to ask for a higher limit, shown in the reminder
 #          -Gateway URL        the Dromonex gateway address
 #          -Replace            replace or remove settings that would bypass Dromonex, without asking
@@ -20,7 +20,7 @@
 param(
     [string]$Code,
     [ValidateSet('zh-TW', 'en')][string]$Lang = 'en',
-    [string]$Limit = '20000',
+    [string]$Limit = '0',
     [string]$Contact = 'dromonex.com',
     [string]$Gateway = 'https://gw.dromonex.com',
     [Alias('ReplaceBaseUrl')][switch]$Replace
@@ -256,7 +256,7 @@ $DmxTexts = @{
         code_empty = 'No invite code was entered. Nothing was changed.'
         no_tty_code = 'Cannot ask for the invite code here because there is no terminal. Run this in a terminal (for automation, set DROMONEX_INVITE_CODE). Nothing was changed.'
         bad_code = 'The invite code should start with dmx_ (copy it from your Dromonex key page). Nothing was changed.'
-        bad_limit = 'The limit must be a whole number above 0. Nothing was changed.'
+        bad_limit = 'The limit must be a whole number, 0 or more (0 means no limit). Nothing was changed.'
         bad_gateway = 'The gateway address must start with https://. Nothing was changed.'
         bad_contact = 'The contact text must be one line of at most 200 characters. Nothing was changed.'
         bad_path = 'The settings folder path contains a single quote, which this installer cannot use: {0}. Nothing was changed.'
@@ -285,6 +285,7 @@ $DmxTexts = @{
         ch_window_same = '  - autoCompactWindow: already 200000'
         ch_precompact = '  - hooks.PreCompact: the Dromonex compaction instructions'
         ch_reminder = '  - hooks.PostToolUse: the Dromonex reminder (one line on your screen when a tool output is longer than your free limit, now {0} characters; it costs no tokens. At the first tool output of a session it asks the Dromonex gateway for your current limit, sending your invite code and the session id, nothing from the output)'
+        ch_reminder_none = '  - hooks.PostToolUse: the Dromonex reminder (one line on your screen when a tool output is longer than your free limit; it costs no tokens. There is no limit now, so it shows nothing. At the first tool output of a session it asks the Dromonex gateway for your current limit, sending your invite code and the session id, nothing from the output)'
         ch_files = '  - reminder files: {0}'
         backup = 'Backup of your earlier settings: {0}'
         no_backup = 'There was no settings file before, so there is no backup.'
@@ -318,7 +319,7 @@ $DmxTexts = @{
         code_empty = '\u6c92\u6709\u8f38\u5165\u9080\u8acb\u78bc\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         no_tty_code = '\u9019\u88e1\u6c92\u6709\u7d42\u7aef\u6a5f\uff0c\u7121\u6cd5\u8f38\u5165\u9080\u8acb\u78bc\u3002\u8acb\u5728\u7d42\u7aef\u6a5f\u88e1\u57f7\u884c\uff08\u81ea\u52d5\u5316\u6642\u8acb\u8a2d\u5b9a DROMONEX_INVITE_CODE\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         bad_code = '\u9080\u8acb\u78bc\u61c9\u8a72\u4ee5 dmx_ \u958b\u982d\uff08\u8acb\u5f9e Dromonex \u91d1\u9470\u9801\u9762\u8907\u88fd\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
-        bad_limit = '\u4e0a\u9650\u5fc5\u9808\u662f\u5927\u65bc 0 \u7684\u6574\u6578\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
+        bad_limit = '\u4e0a\u9650\u5fc5\u9808\u662f 0 \u6216\u66f4\u5927\u7684\u6574\u6578\uff080 \u8868\u793a\u4e0d\u9650\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         bad_gateway = '\u9598\u9053\u4f4d\u5740\u5fc5\u9808\u4ee5 https:// \u958b\u982d\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         bad_contact = '\u806f\u7d61\u65b9\u5f0f\u5fc5\u9808\u662f\u4e00\u884c\u3001\u6700\u591a 200 \u5b57\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         bad_path = '\u8a2d\u5b9a\u8cc7\u6599\u593e\u7684\u8def\u5f91\u542b\u6709\u55ae\u5f15\u865f\uff0c\u9019\u500b\u5b89\u88dd\u7a0b\u5f0f\u7121\u6cd5\u8655\u7406\uff1a{0}\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
@@ -347,6 +348,7 @@ $DmxTexts = @{
         ch_window_same = '  - autoCompactWindow\uff1a\u539f\u672c\u5c31\u662f 200000'
         ch_precompact = '  - hooks.PreCompact\uff1aDromonex \u7684\u58d3\u7e2e\u6307\u793a'
         ch_reminder = '  - hooks.PostToolUse\uff1aDromonex \u63d0\u9192\uff08\u5de5\u5177\u8f38\u51fa\u8d85\u904e\u4f60\u7684\u514d\u8cbb\u4e0a\u9650\u6642\uff0c\u5728\u4f60\u7684\u756b\u9762\u4e0a\u986f\u793a\u4e00\u884c\uff0c\u76ee\u524d\u4e0a\u9650 {0} \u5b57\uff1b\u4e0d\u82b1 token\u3002\u6bcf\u500b\u5c0d\u8a71\u7684\u7b2c\u4e00\u500b\u5de5\u5177\u8f38\u51fa\u6642\uff0c\u5b83\u6703\u5411 Dromonex \u9598\u9053\u67e5\u8a62\u4f60\u76ee\u524d\u7684\u4e0a\u9650\uff0c\u53ea\u9001\u51fa\u9080\u8acb\u78bc\u548c\u5c0d\u8a71\u7de8\u865f\uff0c\u4e0d\u9001\u8f38\u51fa\u5167\u5bb9\uff09'
+        ch_reminder_none = '  - hooks.PostToolUse\uff1aDromonex \u63d0\u9192\uff08\u5de5\u5177\u8f38\u51fa\u8d85\u904e\u4f60\u7684\u514d\u8cbb\u4e0a\u9650\u6642\uff0c\u5728\u4f60\u7684\u756b\u9762\u4e0a\u986f\u793a\u4e00\u884c\uff1b\u4e0d\u82b1 token\u3002\u73fe\u5728\u6c92\u6709\u4e0a\u9650\uff0c\u6240\u4ee5\u4e0d\u6703\u986f\u793a\u3002\u6bcf\u500b\u5c0d\u8a71\u7684\u7b2c\u4e00\u500b\u5de5\u5177\u8f38\u51fa\u6642\uff0c\u5b83\u6703\u5411 Dromonex \u9598\u9053\u67e5\u8a62\u4f60\u76ee\u524d\u7684\u4e0a\u9650\uff0c\u53ea\u9001\u51fa\u9080\u8acb\u78bc\u548c\u5c0d\u8a71\u7de8\u865f\uff0c\u4e0d\u9001\u8f38\u51fa\u5167\u5bb9\uff09'
         ch_files = '  - \u63d0\u9192\u7a0b\u5f0f\u653e\u5728\uff1a{0}'
         backup = '\u539f\u672c\u8a2d\u5b9a\u7684\u5099\u4efd\uff1a{0}'
         no_backup = '\u539f\u672c\u6c92\u6709\u8a2d\u5b9a\u6a94\uff0c\u6240\u4ee5\u6c92\u6709\u5099\u4efd\u3002'
@@ -785,7 +787,7 @@ function Invoke-DmxInstall {
 
     # 1. Arguments
     $lim = [long]0
-    if (-not [long]::TryParse($Limit.Trim(), [ref]$lim) -or $lim -lt 1 -or $lim -gt 1000000000) {
+    if ($Limit.Trim() -cnotmatch '^(0|[1-9][0-9]{0,9})$' -or -not [long]::TryParse($Limit.Trim(), [ref]$lim) -or $lim -gt 1000000000) {
         Write-Host (T 'bad_limit'); return 2
     }
     $gw = $Gateway.Trim().TrimEnd('/')
@@ -962,7 +964,8 @@ function Invoke-DmxInstall {
     if ($removed.Count -gt 0) { Write-Host ((T 'ch_removed') -f ($removed -join ', ')) }
     Write-Host $wmsg
     Write-Host (T 'ch_precompact')
-    Write-Host ((T 'ch_reminder') -f $lim.ToString('N0', [Globalization.CultureInfo]::InvariantCulture))
+    if ($lim -eq 0) { Write-Host (T 'ch_reminder_none') }
+    else { Write-Host ((T 'ch_reminder') -f $lim.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)) }
     Write-Host ((T 'ch_files') -f $dir)
     if ($backup) { Write-Host ((T 'backup') -f $backup); Write-Host (T 'backup_note') } else { Write-Host (T 'no_backup') }
     Write-Host ''
