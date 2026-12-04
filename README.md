@@ -6,6 +6,13 @@ Dromonex saves tokens on long tool outputs. These scripts connect your Claude Co
 You need: Claude Code, your Dromonex invite code (`dmx_...`, from your key page), and an Anthropic Console API key
 (it starts with `sk-ant-api`; a Claude subscription sign-in does not work).
 
+**Free test, shared server.** Dromonex is in a free test on a shared server with limited capacity. When many people
+use it at the same time, requests wait their turn, so Claude Code can be slower. If a wait gets too long, Dromonex
+answers "busy" and Claude Code retries on its own; nothing is sent to Anthropic while a request waits, so you are not
+billed for it. Each person gets their own invite code, and you always use your own Anthropic API key (Anthropic bills
+you directly). To join, email service@dromonex.com (never put your API key in an email). For more capacity, a team
+setup or anything else, contact service@dromonex.com.
+
 ## Install
 
 Windows (PowerShell):
