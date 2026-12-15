@@ -1,23 +1,77 @@
 # Dromonex for Claude Code
 
-Dromonex saves tokens on long tool outputs. These scripts connect your Claude Code to Dromonex, and remove it again.
+Dromonex saves tokens in Claude Code. There are two ways to use it:
 
-You need: Claude Code, the public invite code below, and an Anthropic Console API key (it starts with `sk-ant-api`;
-a Claude subscription sign-in does not work).
+- **The plugin** (new): Claude reads long text files (notes, logs, articles, docs) through Dromonex, for fewer
+  tokens than a whole-file Read. It works with a Claude subscription or an API key.
+- **The gateway setup**: Claude Code's requests go through Dromonex, which saves tokens on long tool outputs of every
+  kind. It needs an Anthropic Console API key; a Claude subscription sign-in does not work with it.
 
-**Free test, shared server.** Dromonex is in a free test. Everyone uses the same invite code:
+You need only one of them: the gateway setup already covers long file reads.
+
+**Free test, shared server.** Dromonex is in a free test. Everyone uses the same invite code, for both ways:
 
 ```
 dmx_hRfDyoyBeBH9aLPspclSxkxSRtNrB86lgM8CggIhliQ
 ```
 
 It runs on one small shared server. When many people use it at the same time, requests wait their turn, so Claude
-Code can be slower. If a wait gets too long, Dromonex answers "busy" and Claude Code retries on its own; nothing is
-sent to Anthropic while a request waits, so you are not billed for it. You always use your own Anthropic API key
+Code can be slower. With the plugin, a file is read the normal way when Dromonex is busy or cannot be reached. With
+the gateway setup, if a wait gets too long, Dromonex answers "busy" and Claude Code retries on its own; nothing is
+sent to Anthropic while a request waits, so you are not billed for it. You always use your own Anthropic account
 (Anthropic bills you directly). For more capacity, a team setup or anything else, contact service@dromonex.com
 (never put your API key in an email).
 
-## Install
+## The plugin
+
+You need: Claude Code 2.1.285 or later, Python 3.8 or later (on Windows `py` or `python`, on macOS and Linux
+`python3` or `python`, or set `DMX_PYTHON` to the path of one), and the invite code above.
+
+In Claude Code, run these three commands one at a time:
+
+```
+/plugin marketplace add Dromonex/dromonex
+/plugin install dromonex@dromonex
+/plugin configure dromonex@dromonex
+```
+
+At the third one, enter the invite code above as your Dromonex invite key. Then restart Claude Code. If adding the
+marketplace fails because you have no SSH key for GitHub, start Claude Code with the environment variable
+`CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` and try again.
+
+What it does, and what it sends:
+
+- When Claude asks to read a whole long text file (`.md`, `.txt` or `.log`, 4,000 characters or more), the plugin
+  points it to the plugin's `read_doc` tool instead. Reads of a few lines, code and other files go on as usual.
+- `read_doc` sends the file's text, the file's name (not its folder) and a short question from Claude about what it
+  is looking for to the Dromonex server, with your invite code. The server returns a version that costs fewer
+  tokens.
+- It sends only text documents inside your project folder. It refuses files that look like they hold secrets, such
+  as `.env` files, key files, files in `.ssh` or `.aws` folders, and names with "secret", "password" or "api_key".
+- Your Claude login and your API key are never sent to Dromonex, and of your conversation only that question is:
+  everything else stays between Claude Code and Anthropic.
+- The server works on the text in memory and never writes the text, the file name or the question to disk or to its
+  logs. For each call it records only the time, the result and an estimate of the tokens saved, under your invite
+  code.
+- When Dromonex is busy, cannot be reached or does not convert a file, `read_doc` gives Claude the file's own text,
+  so a read never fails because of Dromonex. Without an invite code the plugin changes nothing.
+
+Tested on Windows with Claude Code 2.1.346. Not yet tested on real macOS or Linux machines: if it does not work
+there, please tell us at service@dromonex.com.
+
+To remove it, in Claude Code:
+
+```
+/plugin uninstall dromonex
+/plugin marketplace remove dromonex
+```
+
+## The gateway setup (API key only)
+
+You need: Claude Code, the invite code above, and an Anthropic Console API key (it starts with `sk-ant-api`; a
+Claude subscription sign-in does not work).
+
+### Install
 
 Windows (PowerShell):
 
@@ -63,7 +117,7 @@ address, `-Replace` / `--replace` replaces or removes the settings listed above 
 For automation only, the invite code and the key can come from the environment variables `DROMONEX_INVITE_CODE` and
 `DROMONEX_API_KEY` (read once, never printed).
 
-## Uninstall
+### Uninstall
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Dromonex/dromonex/main/uninstall.ps1)))

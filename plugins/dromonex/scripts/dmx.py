@@ -1,0 +1,526 @@
+# -*- coding: utf-8 -*-
+"""Dromonex read_doc for Claude Code (2026-12-15): the plugin's only program. Standard library only, Python 3.8+.
+
+    python -I dmx.py mcp     the MCP stdio server: read_doc, and read_check for the plugin's own hook (an mcp_tool
+                             hook, hooks/hooks.json). .mcp.json starts it through scripts/dmx, which Claude Code runs
+                             as scripts/dmx.cmd on Windows: each finds Python 3.8+ (DMX_PYTHON, then py -3 or python3,
+                             then python) and sets DMX_VIA, which the start line of the log names.
+    python -I dmx.py hook    the same check as a command hook (PreToolUse on Read; for a hand-made setup)
+
+read_doc reads one text file of the project and sends its text (with the question and the file's name, never its
+folder) to the Dromonex gateway, POST /dmx/read_doc, with the member's invite key in x-dmx-key. When the gateway
+converts it, read_doc returns the gateway's content, which costs fewer tokens than the text. In every other case (not converted, no key, any gateway
+or network failure) it returns the file's own text, so a read never fails because of the gateway; a busy or
+restarting gateway is first tried again, at most twice and within TOTAL_WAIT seconds in all. Login and chat
+stay between Claude Code and Anthropic: this program never sees an Anthropic credential.
+
+Only text documents inside the project folder are uploaded (UPLOAD_EXT); files that look like they hold secrets are
+refused, so that the tool cannot read what the user's Read permissions may keep from Claude. The hook denies a
+whole-file Read only of a file that read_doc would upload, and only when a key is set.
+
+Settings (environment): DMX_KEY, the invite key (else the install prompt's value, else the first line of
+~/.dromonex/key); DMX_URL, the gateway (default https://gw.dromonex.com; plain http only to this machine); DMX_LOG,
+a file for one JSON line per call with numbers only (never text, names, paths or the key); nothing is logged without
+it."""
+import gzip
+import json
+import os
+import random
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+VERSION = "0.1.0"
+GATEWAY = "https://gw.dromonex.com"
+ENDPOINT = "/dmx/read_doc"
+TIMEOUT = 35            # seconds per socket wait; the gateway waits at most 25 s for a conversion (DOC_WAIT)
+TOTAL_WAIT = 50         # seconds for all tries of one call together (MCP clients may give up on a call after 60)
+RETRY_PAUSES = (1.0, 3.0)   # before the 2nd and the 3rd try, each plus up to RETRY_JITTER seconds at random
+RETRY_JITTER = 1.0
+RETRY_MIN_LEFT = 12     # a retry starts only while at least this many of the TOTAL_WAIT seconds are left
+RESTARTING = (502, 503)  # the proxy's answers while the gateway restarts (a deploy): no x-should-retry header
+MIN_CHARS = 400         # the gateway's CONVERT_MIN_CHARS: shorter texts are never converted, so not sent
+MAX_CHARS = 200_000     # the gateway's DOC_MAX_CHARS: longer texts are never converted, so not sent
+MAX_FILE_BYTES = 8 * MAX_CHARS   # a larger file has more than MAX_CHARS characters: not read at all
+GZIP_MIN_BYTES = 16 * 1024
+RETURN_MAX_TOKENS = 20_000       # the file's own text is returned whole only up to this estimate (MCP output limit)
+HOOK_EXT = {".md", ".txt", ".log"}
+HOOK_MIN_CHARS = 4000
+UPLOAD_EXT = {".md", ".markdown", ".txt", ".text", ".log", ".rst", ".adoc", ".asciidoc", ".org"}
+TOOL = "read_doc"
+CHECK_TOOL = "read_check"   # called by hooks/hooks.json (type mcp_tool) before each Read; the model has no use for it
+HOOK_FIELDS = ("file_path", "offset", "limit", "pages")
+VIAS = ("cmd/custom", "cmd/py", "cmd/python", "sh/custom", "sh/python3", "sh/python")   # DMX_VIA from the launchers
+# The name Claude Code gives the tool of a plugin's server: mcp__plugin_<plugin name>_<server name>__<tool> (plugin
+# "dromonex" in .claude-plugin/plugin.json, server "dmx" in .mcp.json). DMX_TOOL_NAME overrides it (tests, or the
+# server added by hand as "dmx": mcp__dmx__read_doc).
+FULL_TOOL = "mcp__plugin_dromonex_dmx__" + TOOL
+
+INSTRUCTIONS = ("Dromonex token saver: for long text files (notes, logs, articles, docs; not code) call read_doc "
+                "instead of a whole-file Read. It returns page images plus exact names, codes and numbers, and "
+                "the passages most relevant to your question.")
+Q_DESC = ("What you are looking for (optional, but it chooses the passages). Use the words the file itself "
+          "likely uses; if the file may be in English, add the English key words.")
+DESCRIPTION = ("Read a long text file (notes, logs, articles, docs; not code) as page images plus the exact text of "
+               "easily misread names, codes and numbers, and the passages most relevant to your question. Uses "
+               "fewer tokens than a whole-file Read. For exact wording of a few lines, use Read with offset and limit.")
+TOO_LONG = ("read_doc: this file is too long to return whole. Read it in parts with Read offset and limit, or "
+            "search it with Grep.")
+OUTSIDE = "read_doc reads files inside the project folder only. Use Read for this file."
+SECRET = "read_doc does not read files that may hold secrets (keys, passwords, tokens)."
+CHECK_DESC = ("Used only by the Dromonex plugin's own hook before a Read. Do not call it; it reads nothing for you.")
+DENY_REASON = ("DMX-PLUGIN: this file is long text. To save tokens, call %s with path=%s: it returns page images "
+               "plus the exact text of names, codes and numbers, and the passages most relevant to your question. "
+               "For exact wording of a few lines, use Read with offset and limit; that is not blocked.")
+
+# Files that may hold secrets: refused by read_doc (never read, never sent) and never redirected by the hook.
+SECRET_NAMES = {".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".git-credentials", ".htpasswd", ".dockercfg",
+                "kubeconfig", "known_hosts", "authorized_keys"}
+SECRET_EXT = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".gpg", ".asc", ".ppk", ".ovpn",
+              ".crt", ".cer", ".der", ".csr"}
+SECRET_WORDS = ("secret", "credential", "password", "passwd", "apikey", "api_key", "api-key", "private_key",
+                "privatekey", "private-key")
+SECRET_DIRS = {".ssh", "ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "gcloud", ".password-store"}
+SSH_KEYS = {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk"}
+
+W_CJK, W_ALNUM, W_SPACE, W_PUNCT, W_OTHER = 1168, 335, 359, 1041, 2341   # tokens per 1,000 characters of each kind (a rough estimate)
+
+
+def est_tokens(s):
+    """A rough token estimate that errs high, so a cap on it errs toward refusing."""
+    total = 0
+    for ch in s:
+        o = ord(ch)
+        if 0x4E00 <= o <= 0x9FFF or 0x3400 <= o <= 0x4DBF or 0x20000 <= o <= 0x2FFFF:
+            total += W_CJK
+        elif o < 128:
+            total += W_ALNUM if ch.isalnum() else W_SPACE if ch.isspace() else W_PUNCT
+        else:
+            total += W_OTHER
+    return (total + 999) // 1000
+
+
+def normalise(text):
+    """As the gateway's readdoc.normalise and a whole-file Read: CRLF and a bare CR become LF; trailing breaks go."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
+def project_root():
+    """The project folder: CLAUDE_PROJECT_DIR when Claude Code sets it, else the folder Claude Code started us in."""
+    return Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
+
+
+def inside(root, path):
+    r, p = os.path.normcase(str(root)), os.path.normcase(str(path))
+    return p.startswith(r.rstrip("\\/") + os.sep)
+
+
+def secret_looking(rel_parts):
+    """True when a name or folder below the project folder suggests keys, passwords or tokens: .env files, key and
+    certificate files, SSH and cloud folders, names with secret/credential/password. rel_parts: the resolved path's
+    parts below the project folder (so a link cannot hide it, and the project folder's own name does not count)."""
+    parts = [s.lower() for s in rel_parts]
+    name = parts[-1] if parts else ""
+    if name.startswith(".env") or name in SECRET_NAMES or name.split(".")[0] in SSH_KEYS:
+        return True
+    if os.path.splitext(name)[1] in SECRET_EXT:
+        return True
+    if any(w in s for s in parts for w in SECRET_WORDS):
+        return True
+    return any(s in SECRET_DIRS for s in parts[:-1])
+
+
+class Refused(Exception):
+    """A path read_doc does not read; args[0] is the text Claude gets."""
+
+
+def resolve(raw, root):
+    """The file a path argument names: absolute, or relative to the project folder; resolved (links followed).
+    Refused for a path outside the project folder or a secret-looking one."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise FileNotFoundError("no path")
+    p = Path(raw)
+    p = (p if p.is_absolute() else root / p).resolve()
+    if not inside(root, p):
+        raise Refused(OUTSIDE)
+    if secret_looking(Path(os.path.relpath(p, root)).parts):
+        raise Refused(SECRET)
+    return p
+
+
+def uploadable(path):
+    return path.suffix.lower() in UPLOAD_EXT
+
+
+def read_text(path):
+    """(text, too_big): the file as strict UTF-8, normalised; too_big without reading when the file has surely more
+    than MAX_CHARS characters."""
+    size = path.stat().st_size
+    if size > MAX_FILE_BYTES:
+        return None, True
+    with open(path, "rb") as f:
+        raw = f.read(MAX_FILE_BYTES + 1)
+    return normalise(raw.decode("utf-8", errors="strict")), False
+
+
+def invite_key():
+    """The invite key: DMX_KEY (the user's own variable), DMX_PLUGIN_KEY (the install prompt's value, which
+    .mcp.json gives the MCP server under this name so that it never replaces a DMX_KEY the user set: the hook sees
+    the user's variable, and both must use the same key), CLAUDE_PLUGIN_OPTION_DMX_KEY (the install prompt's value as
+    Claude Code gives it to a hook), else the first non-empty line of ~/.dromonex/key; "" when none is set. An empty
+    value or one left as an unfilled ${...} counts as unset. Never printed or logged."""
+    for name in ("DMX_KEY", "DMX_PLUGIN_KEY", "CLAUDE_PLUGIN_OPTION_DMX_KEY"):
+        k = (os.environ.get(name) or "").strip()
+        if k and not k.startswith("${"):
+            return k
+    try:
+        for line in (Path.home() / ".dromonex" / "key").read_text("utf-8").splitlines():
+            if line.strip():
+                return line.strip()
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def gateway_url():
+    """The endpoint's URL, or None when DMX_URL is unusable: https, or plain http only to this machine (the key
+    must not cross a network unencrypted)."""
+    base = (os.environ.get("DMX_URL") or GATEWAY).strip().rstrip("/")
+    u = urllib.parse.urlsplit(base)
+    if u.scheme == "https" and u.hostname:
+        return base + ENDPOINT
+    if u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost", "::1"):
+        return base + ENDPOINT
+    return None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is never followed: urllib would resend the invite key to the new address. It ends as http-3xx."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def post_once(url, body, headers, timeout):
+    """(status, body bytes or None, retry): one POST; raises on a network failure. retry: the answer says a new try
+    is safe (x-should-retry: true, the gateway's 529 busy), or it is the proxy's 502/503 without that header."""
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with OPENER.open(req, timeout=timeout) as r:
+            return r.status, r.read(), False
+    except urllib.error.HTTPError as e:
+        said = (e.headers.get("x-should-retry") or "").strip().lower() if e.headers is not None else ""
+        e.close()
+        return e.code, None, said == "true" or (e.code in RESTARTING and not said)
+
+
+def ask_gateway(text, question, title, key):
+    """(content or None, code): the gateway's content blocks when it converted the text, else None with a short
+    code for the log ("plain", "http-<status>", "net-<ExcType>", "no-url", "bad-answer"; "+r<n>" after n retries).
+    A busy gateway (529) or a restarting one (502/503) is tried again after a short pause, at most twice, and only
+    while RETRY_MIN_LEFT of the TOTAL_WAIT seconds are left. A retry is safe: a conversion still running at the
+    gateway is joined, not started again."""
+    url = gateway_url()
+    if url is None:
+        return None, "no-url"
+    body = json.dumps({"text": text, "question": question, "title": title}, ensure_ascii=False).encode("utf-8")
+    headers = {"content-type": "application/json", "x-dmx-key": key, "user-agent": "dmx-plugin/" + VERSION}
+    if len(body) >= GZIP_MIN_BYTES:
+        body = gzip.compress(body, 6)
+        headers["content-encoding"] = "gzip"
+    start = time.monotonic()
+    tries = 0
+    while True:
+        tries += 1
+        suffix = "+r%d" % (tries - 1) if tries > 1 else ""
+        try:
+            status, raw, retry = post_once(url, body, headers,
+                                           min(TIMEOUT, TOTAL_WAIT - (time.monotonic() - start)))
+        except Exception as e:  # noqa: BLE001  DNS, refused, reset, timeout, TLS: the file's own text then
+            return None, "net-" + type(e).__name__ + suffix
+        if status == 200 or not retry or tries > len(RETRY_PAUSES):
+            break
+        pause = RETRY_PAUSES[tries - 1] + random.random() * RETRY_JITTER
+        if TOTAL_WAIT - (time.monotonic() - start) - pause < RETRY_MIN_LEFT:
+            break
+        time.sleep(pause)
+    if status != 200:
+        return None, "http-%d" % status + suffix
+    return converted_content(raw, suffix)
+
+
+def converted_content(raw, suffix=""):
+    """(content or None, code + suffix) from the body of a 200 answer."""
+    try:
+        ans = json.loads(raw)
+    except ValueError:
+        return None, "bad-answer" + suffix
+    if not isinstance(ans, dict) or ans.get("converted") is not True:
+        return None, "plain" + suffix
+    content = ans.get("content")
+    ok = isinstance(content, list) and content and all(
+        isinstance(c, dict) and (c.get("type") == "text" and isinstance(c.get("text"), str) or
+                                 c.get("type") == "image" and isinstance(c.get("data"), str) and
+                                 isinstance(c.get("mimeType"), str)) for c in content)
+    if not ok:
+        return None, "bad-answer" + suffix
+    return content, "converted" + suffix
+
+
+# ---- the MCP stdio server: newline-delimited JSON-RPC 2.0 on stdin/stdout; nothing else goes to stdout ----
+
+OUT_LOCK = threading.Lock()
+LOG_LOCK = threading.Lock()
+SLOTS = threading.BoundedSemaphore(4)   # read_doc calls at once; more wait for a slot
+
+
+def log(rec):
+    """One JSON line to DMX_LOG: numbers and fixed codes only. Nothing without DMX_LOG; a failing log is ignored."""
+    path = os.environ.get("DMX_LOG")
+    if not path:
+        return
+    rec["t"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        with LOG_LOCK, open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+
+
+def send(obj):
+    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    with OUT_LOCK:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+
+
+def tool_def():
+    return {"name": TOOL, "description": DESCRIPTION,
+            "inputSchema": {"type": "object",
+                            "properties": {"path": {"type": "string", "description": "Absolute path of the file"},
+                                           "question": {"type": "string", "description": Q_DESC}},
+                            "required": ["path"]},
+            "_meta": {"anthropic/alwaysLoad": True}}
+
+
+def check_def():
+    """read_check: any arguments (the hook sends file_path, offset, limit and pages as strings); not alwaysLoad, so
+    the model sees at most its name among the deferred tools."""
+    return {"name": CHECK_TOOL, "description": CHECK_DESC, "inputSchema": {"type": "object"}}
+
+
+def read_doc(arguments):
+    """(content, is_error, code) for one call; raises on a local failure (the caller reports its type only)."""
+    root = project_root()
+    try:
+        path = resolve(arguments.get("path"), root)
+    except Refused as e:
+        return [{"type": "text", "text": e.args[0]}], True, "refused"
+    question = arguments.get("question")
+    question = question if isinstance(question, str) else ""
+    text, too_big = read_text(path)
+    if too_big or text is None:
+        return [{"type": "text", "text": TOO_LONG}], True, "too-big"
+    content, code = None, "local"
+    key = invite_key()
+    if key and uploadable(path) and MIN_CHARS <= len(text) <= MAX_CHARS:
+        content, code = ask_gateway(text, question, path.name, key)
+    if content is not None:
+        return content, False, code
+    if est_tokens(text) > RETURN_MAX_TOKENS:
+        return [{"type": "text", "text": TOO_LONG}], True, code + "/too-long"
+    return [{"type": "text", "text": text}], False, code
+
+
+def check(mid, params):
+    """The hook's tools/call (hooks/hooks.json, type mcp_tool): always one text item holding the hook's JSON, "{}"
+    for no decision, and never isError, since Claude Code refuses the Read when a PreToolUse answer cannot be read.
+    Takes no read_doc slot (it only reads the file's size and text) and logs the arguments' shapes, never values."""
+    t = time.time()
+    rec: dict = {"event": "check"}
+    out = {}
+    try:
+        args = params.get("arguments")
+        args = args if isinstance(args, dict) else {}
+        rec["shape"] = {k: shape(args[k]) if k in args else "missing" for k in HOOK_FIELDS}
+        rec["n_args"] = len(args)
+        verdict, why = read_verdict(args)
+        out = verdict or {}
+        rec["why"] = why
+    except Exception as e:  # noqa: BLE001  no decision: the Read goes ahead as usual
+        rec["error"] = type(e).__name__
+    rec["ms"] = int((time.time() - t) * 1000)
+    log(rec)
+    send({"jsonrpc": "2.0", "id": mid, "result": {
+        "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}], "isError": False}})
+
+
+def call(mid, params):
+    """One tools/call, in its own thread: answers with the content, or isError and the failure's type."""
+    if params.get("name") == CHECK_TOOL:
+        check(mid, params)
+        return
+    with SLOTS:
+        t = time.time()
+        rec: dict = {"event": "call"}
+        try:
+            if params.get("name") != TOOL:
+                raise ValueError("unknown tool")
+            args = params.get("arguments") or {}
+            if not isinstance(args, dict):
+                raise ValueError("bad arguments")
+            content, is_error, code = read_doc(args)
+            rec.update(code=code, is_error=is_error, images=sum(c.get("type") == "image" for c in content))
+        except Exception as e:  # noqa: BLE001  never a path or text in the answer or the log
+            rec["error"] = type(e).__name__
+            content, is_error = [{"type": "text", "text": "read_doc failed: %s" % type(e).__name__}], True
+        rec["ms"] = int((time.time() - t) * 1000)
+        log(rec)
+        send({"jsonrpc": "2.0", "id": mid, "result": {"content": content, "isError": is_error}})
+
+
+def handle(msg):
+    method, mid = msg.get("method"), msg.get("id")
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": params.get("protocolVersion") or "2025-06-18",
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "dmx", "version": VERSION}, "instructions": INSTRUCTIONS}})
+    elif method == "tools/list":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [tool_def(), check_def()]}})
+    elif method == "tools/call":
+        threading.Thread(target=call, args=(mid, params), daemon=True).start()
+    elif method == "ping":
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+    elif mid is not None:  # notifications (no id) need no answer
+        send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}})
+
+
+def serve():
+    via = os.environ.get("DMX_VIA") or "direct"
+    log({"event": "start", "version": VERSION, "key_set": bool(invite_key()), "url_ok": gateway_url() is not None,
+         "via": via if via in VIAS + ("direct",) else "other", "py": "%d.%d" % sys.version_info[:2]})
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            break
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        for m in (msg if isinstance(msg, list) else [msg]):
+            if isinstance(m, dict) and "method" in m:
+                handle(m)
+
+
+# ---- the PreToolUse check on Read (read_check for the plugin's mcp_tool hook; "hook" mode for a command hook) ----
+
+def absent(v):
+    """True for a Read argument that holds no value: missing, empty, 0, or a placeholder the hook's input left as
+    "${...}", "undefined" or "null" (an mcp_tool hook passes every field as a string, also an absent one)."""
+    if v is None or v is False or v == 0:
+        return True
+    if isinstance(v, str):
+        s = v.strip()
+        return not s or s.startswith("${") or s in ("0", "undefined", "null", "None")
+    return False
+
+
+def shape(v):
+    """A fixed code for what kind of value an argument holds (for the log; never the value itself)."""
+    if v is None:
+        return "none"
+    if isinstance(v, bool):
+        return "bool"
+    if isinstance(v, (int, float)):
+        return "num"
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return "empty"
+        if s.startswith("${"):
+            return "tmpl"
+        if s in ("undefined", "null", "None"):
+            return s.lower()
+        if s.lstrip("-").isdigit():
+            return "digits"
+        if len(s) > 1 and s[0] == s[-1] == '"':
+            return "quoted"
+        return "str"
+    return {list: "list", dict: "dict"}.get(type(v), "other")
+
+
+def read_verdict(inp):
+    """(deny, why) for a Read with these arguments. deny is the hook's output that refuses a whole-file Read (no
+    offset, limit or pages) of a long text document (HOOK_EXT, HOOK_MIN_CHARS to MAX_CHARS characters of strict
+    UTF-8, inside the project folder, not secret-looking) while a key is set, and names read_doc in the reason Claude
+    sees; else None, and the Read goes ahead. why: a fixed code (for the log). Never raises."""
+    try:
+        if any(not absent(inp.get(k)) for k in ("offset", "limit", "pages")):
+            return None, "part"
+        if not invite_key():
+            return None, "no-key"
+        if gateway_url() is None:
+            return None, "no-url"
+        raw = inp.get("file_path")
+        if absent(raw) or not isinstance(raw, str):
+            return None, "no-path"
+        try:
+            path = resolve(raw, project_root())
+        except Refused:
+            return None, "refused"
+        if path.suffix.lower() not in HOOK_EXT:
+            return None, "ext"
+        if not path.is_file():
+            return None, "not-file"
+        text, too_big = read_text(path)
+        if too_big or text is None or len(text) > MAX_CHARS:
+            return None, "long"
+        if len(text) < HOOK_MIN_CHARS:
+            return None, "short"
+    except Exception as e:  # noqa: BLE001  missing, unreadable, not UTF-8: Read decides as usual
+        return None, "err-" + type(e).__name__
+    reason = DENY_REASON % (os.environ.get("DMX_TOOL_NAME") or FULL_TOOL, json.dumps(raw, ensure_ascii=False))
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}, "deny"
+
+
+def hook():
+    """The check as a command hook: the hook's JSON on stdin; the deny on stdout, else no output."""
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        if data.get("tool_name") != "Read":
+            return
+        inp = data.get("tool_input")
+        out, _ = read_verdict(inp if isinstance(inp, dict) else {})
+    except Exception:  # noqa: BLE001  unreadable input: Read decides as usual
+        return
+    if out is not None:
+        sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+        sys.stdout.buffer.flush()
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode == "mcp":
+        serve()
+    elif mode == "hook":
+        hook()
+    else:
+        sys.stderr.write("usage: python -I dmx.py mcp|hook\n")
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

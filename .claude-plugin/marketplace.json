@@ -1,0 +1,12 @@
+{
+  "name": "dromonex",
+  "description": "Dromonex plugins for Claude Code",
+  "owner": {"name": "Dromonex", "email": "service@dromonex.com", "url": "https://dromonex.com"},
+  "plugins": [
+    {
+      "name": "dromonex",
+      "source": "./plugins/dromonex",
+      "description": "Long text files (notes, logs, articles, docs) are read for fewer tokens than a whole-file Read. Works with a Claude subscription or an API key."
+    }
+  ]
+}

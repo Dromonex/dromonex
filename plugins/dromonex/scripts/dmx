@@ -1,0 +1,14 @@
+#!/bin/sh
+# Starts dmx.py (next to this file) with the first Python 3.8 or newer found: $DMX_PYTHON, python3, python.
+d=$(dirname "$0")
+for p in "$DMX_PYTHON" python3 python; do
+  [ -n "$p" ] || continue
+  command -v "$p" >/dev/null 2>&1 || continue
+  if "$p" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
+    if [ "$p" = "$DMX_PYTHON" ]; then DMX_VIA=sh/custom; else DMX_VIA=sh/$p; fi
+    export DMX_VIA
+    exec "$p" -I "$d/dmx.py" "$@"
+  fi
+done
+echo "Dromonex: Python 3.8 or newer was not found (python3 or python). Install it, or set DMX_PYTHON." >&2
+exit 127

@@ -1,0 +1,3 @@
+# The launchers keep their bytes on every checkout and download: dmx needs LF, dmx.cmd needs CRLF.
+scripts/dmx -text
+scripts/dmx.cmd -text

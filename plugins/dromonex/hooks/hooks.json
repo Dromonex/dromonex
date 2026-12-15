@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:dromonex:dmx",
+            "tool": "read_check",
+            "input": {
+              "file_path": "${tool_input.file_path}",
+              "offset": "${tool_input.offset}",
+              "limit": "${tool_input.limit}",
+              "pages": "${tool_input.pages}"
+            },
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

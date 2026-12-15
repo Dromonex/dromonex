@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "dmx": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/dmx",
+      "args": ["mcp"],
+      "env": {"DMX_PLUGIN_KEY": "${user_config.dmx_key}"}
+    }
+  }
+}
