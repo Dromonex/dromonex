@@ -1,6 +1,6 @@
 {
   "name": "dromonex",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Long text files (notes, logs, articles, docs) are read for fewer tokens than a whole-file Read. Works with a Claude subscription or an API key.",
   "author": {"name": "Dromonex", "url": "https://dromonex.com"},
   "homepage": "https://dromonex.com",

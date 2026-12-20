@@ -59,9 +59,14 @@ What it does, and what it sends:
   code.
 - When Dromonex is busy, cannot be reached or passes a file on as it is, `read_doc` gives Claude the file's own text,
   so a read never fails because of Dromonex. Without an invite code the plugin changes nothing.
+- When `read_doc` has saved tokens on a file, Claude Code shows you one line such as "Dromonex: about 4,700 tokens saved on
+  this file (estimate)". The number comes from the Dromonex server with its answer; it is reckoned against a whole-file Read
+  of the same file and is low on purpose. The line costs no tokens (Claude does not see it), and nothing more is sent or
+  recorded for it. To turn it off, set the environment variable `DMX_SHOW_SAVED=0`. It is in English, or in Chinese if your
+  system's language is Chinese; `DMX_LANG` (`en`, `zh-TW` or `zh-CN`) sets it yourself.
 
-Tested on Windows with Claude Code 2.1.346. Not yet tested on real macOS or Linux machines: if it does not work
-there, please tell us at service@dromonex.com.
+Tested on Windows: with Claude Code 2.1.346, and version 0.2.0 with 2.1.358 in the terminal and in the VS Code extension. Not
+yet tested on real macOS or Linux machines: if it does not work there, please tell us at service@dromonex.com.
 
 To remove it, in Claude Code:
 
@@ -163,6 +168,11 @@ was there before. Everything else stays. If you have changed the address (`ANTHR
 by hand since, it may leave the keys that are there and not put the earlier values back, so that no key is sent to the wrong
 place. It then tells you which file has the earlier values, and where a key is still left. Backups next to the settings file can
 contain API keys; delete them when you no longer need them.
+
+## Credits
+
+The plugin's "tokens saved" line is an idea from Token Monitor (https://github.com/Javis603/token-monitor, MIT
+License). No code from it is used.
 
 ---
 

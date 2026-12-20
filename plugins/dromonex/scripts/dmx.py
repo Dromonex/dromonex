@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """Dromonex read_doc for Claude Code (2026-12-15): the plugin's only program. Standard library only, Python 3.8+.
 
-    python -I dmx.py mcp     the MCP stdio server: read_doc, and read_check for the plugin's own hook (an mcp_tool
-                             hook, hooks/hooks.json). .mcp.json starts it through scripts/dmx, which Claude Code runs
+    python -I dmx.py mcp     the MCP stdio server: read_doc, and read_check for the plugin's own hooks (mcp_tool
+                             hooks, hooks/hooks.json). .mcp.json starts it through scripts/dmx, which Claude Code runs
                              as scripts/dmx.cmd on Windows: each finds Python 3.8+ (DMX_PYTHON, then py -3 or python3,
                              then python) and sets DMX_VIA, which the start line of the log names.
-    python -I dmx.py hook    the same check as a command hook (PreToolUse on Read; for a hand-made setup)
+    python -I dmx.py hook    the Read check as a command hook (PreToolUse on Read; for a hand-made setup; it shows no
+                             saving, which needs the server's memory)
 
 read_doc reads one text file of the project and sends its text (with the question and the file's name, never its
 folder) to the Dromonex gateway, POST /dmx/read_doc, with the member's invite key in x-dmx-key. When the gateway
@@ -18,10 +19,17 @@ Only text documents inside the project folder are uploaded (UPLOAD_EXT); files t
 refused, so that the tool cannot read what the user's Read permissions may keep from Claude. The hook denies a
 whole-file Read only of a file that read_doc would upload, and only when a key is set.
 
+After a converted read_doc, the plugin's PostToolUse hook shows the user one line, "Dromonex: about N tokens saved on
+this file (estimate)". The number comes with the gateway's answer; it is kept in this server's memory until the hook
+asks for it (NOTE_TTL seconds at most) and shown once. It is a hook's systemMessage, for the user and not for Claude;
+nothing more is sent for it and nothing is written. A gateway that names no number: no line. The idea of the line is
+from Token Monitor (github.com/Javis603/token-monitor, MIT); no code from it is used.
+
 Settings (environment): DMX_KEY, the invite key (else the install prompt's value, else the first line of
 ~/.dromonex/key); DMX_URL, the gateway (default https://gw.dromonex.com; plain http only to this machine); DMX_LOG,
 a file for one JSON line per call with numbers only (never text, names, paths or the key); nothing is logged without
-it."""
+it. DMX_SHOW_SAVED=0 (or false, no, off) turns the saving's line off; DMX_LANG (en, zh-TW, zh-CN) sets its language,
+else the system's display language or locale, else English."""
 import gzip
 import json
 import os
@@ -34,7 +42,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 GATEWAY = "https://gw.dromonex.com"
 ENDPOINT = "/dmx/read_doc"
 TIMEOUT = 35            # seconds per socket wait; the gateway waits at most 25 s for a conversion (DOC_WAIT)
@@ -52,8 +60,10 @@ HOOK_EXT = {".md", ".txt", ".log"}
 HOOK_MIN_CHARS = 4000
 UPLOAD_EXT = {".md", ".markdown", ".txt", ".text", ".log", ".rst", ".adoc", ".asciidoc", ".org"}
 TOOL = "read_doc"
-CHECK_TOOL = "read_check"   # called by hooks/hooks.json (type mcp_tool) before each Read; the model has no use for it
+CHECK_TOOL = "read_check"   # called by hooks/hooks.json (type mcp_tool) before each Read and after each read_doc;
+                            # the model has no use for it
 HOOK_FIELDS = ("file_path", "offset", "limit", "pages")
+NOTE_FIELD = "read_doc_path"    # read_check's argument after read_doc (PostToolUse): the path read_doc was given
 VIAS = ("cmd/custom", "cmd/py", "cmd/python", "sh/custom", "sh/python3", "sh/python")   # DMX_VIA from the launchers
 # The name Claude Code gives the tool of a plugin's server: mcp__plugin_<plugin name>_<server name>__<tool> (plugin
 # "dromonex" in .claude-plugin/plugin.json, server "dmx" in .mcp.json). DMX_TOOL_NAME overrides it (tests, or the
@@ -72,7 +82,8 @@ TOO_LONG = ("read_doc: this file is too long to return whole. Read it in parts w
             "search it with Grep.")
 OUTSIDE = "read_doc reads files inside the project folder only. Use Read for this file."
 SECRET = "read_doc does not read files that may hold secrets (keys, passwords, tokens)."
-CHECK_DESC = ("Used only by the Dromonex plugin's own hook before a Read. Do not call it; it reads nothing for you.")
+CHECK_DESC = ("Used only by the Dromonex plugin's own hooks, before a Read and after read_doc. Do not call it; it "
+              "reads nothing for you.")
 DENY_REASON = ("DMX-PLUGIN: this file is long text. To save tokens, call %s with path=%s: it returns page images "
                "plus the exact text of names, codes and numbers, and the passages most relevant to your question. "
                "For exact wording of a few lines, use Read with offset and limit; that is not blocked.")
@@ -88,6 +99,15 @@ SECRET_DIRS = {".ssh", "ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "g
 SSH_KEYS = {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk"}
 
 W_CJK, W_ALNUM, W_SPACE, W_PUNCT, W_OTHER = 1168, 335, 359, 1041, 2341   # tokens per 1,000 characters of each kind (a rough estimate)
+
+# "about N tokens saved" (idea from Token Monitor, github.com/Javis603/token-monitor, MIT; no code from it is used)
+NOTE_TTL = 120          # seconds a note is kept for the PostToolUse hook that takes it (it comes right after read_doc)
+SAVED_MAX = 10_000_000  # a larger number in the gateway's answer is taken for a mistake: no line
+NOTE_MAX = 32           # notes kept at most; the oldest go first
+NOTE_TEXT = {"en": "Dromonex: about {n} tokens saved on this file (estimate)",
+             "zh-TW": "Dromonex：這份約省下 {n} token（估計）",
+             "zh-CN": "Dromonex：这份约省下 {n} token（估计）"}
+OFF_WORDS = ("0", "false", "no", "off")
 
 
 def est_tokens(s):
@@ -222,14 +242,15 @@ def post_once(url, body, headers, timeout):
 
 
 def ask_gateway(text, question, title, key):
-    """(content or None, code): the gateway's content blocks when it converted the text, else None with a short
-    code for the log ("plain", "http-<status>", "net-<ExcType>", "no-url", "bad-answer"; "+r<n>" after n retries).
+    """(content or None, code, saved): the gateway's content blocks when it converted the text, else None with a short
+    code for the log ("plain", "http-<status>", "net-<ExcType>", "no-url", "bad-answer"; "+r<n>" after n retries), and
+    about how many tokens that saves, as the gateway says (0: it names no number).
     A busy gateway (529) or a restarting one (502/503) is tried again after a short pause, at most twice, and only
     while RETRY_MIN_LEFT of the TOTAL_WAIT seconds are left. A retry is safe: a conversion still running at the
     gateway is joined, not started again."""
     url = gateway_url()
     if url is None:
-        return None, "no-url"
+        return None, "no-url", 0
     body = json.dumps({"text": text, "question": question, "title": title}, ensure_ascii=False).encode("utf-8")
     headers = {"content-type": "application/json", "x-dmx-key": key, "user-agent": "dmx-plugin/" + VERSION}
     if len(body) >= GZIP_MIN_BYTES:
@@ -244,7 +265,7 @@ def ask_gateway(text, question, title, key):
             status, raw, retry = post_once(url, body, headers,
                                            min(TIMEOUT, TOTAL_WAIT - (time.monotonic() - start)))
         except Exception as e:  # noqa: BLE001  DNS, refused, reset, timeout, TLS: the file's own text then
-            return None, "net-" + type(e).__name__ + suffix
+            return None, "net-" + type(e).__name__ + suffix, 0
         if status == 200 or not retry or tries > len(RETRY_PAUSES):
             break
         pause = RETRY_PAUSES[tries - 1] + random.random() * RETRY_JITTER
@@ -252,26 +273,115 @@ def ask_gateway(text, question, title, key):
             break
         time.sleep(pause)
     if status != 200:
-        return None, "http-%d" % status + suffix
+        return None, "http-%d" % status + suffix, 0
     return converted_content(raw, suffix)
 
 
 def converted_content(raw, suffix=""):
-    """(content or None, code + suffix) from the body of a 200 answer."""
+    """(content or None, code + suffix, saved) from the body of a 200 answer."""
     try:
         ans = json.loads(raw)
     except ValueError:
-        return None, "bad-answer" + suffix
+        return None, "bad-answer" + suffix, 0
     if not isinstance(ans, dict) or ans.get("converted") is not True:
-        return None, "plain" + suffix
+        return None, "plain" + suffix, 0
     content = ans.get("content")
     ok = isinstance(content, list) and content and all(
         isinstance(c, dict) and (c.get("type") == "text" and isinstance(c.get("text"), str) or
                                  c.get("type") == "image" and isinstance(c.get("data"), str) and
                                  isinstance(c.get("mimeType"), str)) for c in content)
     if not ok:
-        return None, "bad-answer" + suffix
-    return content, "converted" + suffix
+        return None, "bad-answer" + suffix, 0
+    saved = ans.get("saved_tokens")
+    return content, "converted" + suffix, saved if type(saved) is int and 0 < saved <= SAVED_MAX else 0
+
+
+# ---- "about N tokens saved": a line for the user after a converted read_doc (idea from Token Monitor,
+# github.com/Javis603/token-monitor, MIT; no code from it is used). read_doc keeps the number in memory; the
+# PostToolUse hook (read_check with NOTE_FIELD) takes it once and shows it as its systemMessage. ----
+
+NOTE_LOCK = threading.Lock()
+NOTES = []      # [time.monotonic(), file key, tokens saved], for the PostToolUse hook after read_doc
+
+
+def file_key(path):
+    return os.path.normcase(str(path))
+
+
+def keep(key, saved):
+    """Adds [now, key, saved] to NOTES, dropping entries older than NOTE_TTL and the oldest beyond NOTE_MAX."""
+    now = time.monotonic()
+    with NOTE_LOCK:
+        NOTES[:] = [e for e in NOTES if now - e[0] <= NOTE_TTL][-(NOTE_MAX - 1):]
+        NOTES.append([now, key, saved])
+
+
+def take(key):
+    """The oldest number kept for key within NOTE_TTL, taken off; else None."""
+    now = time.monotonic()
+    with NOTE_LOCK:
+        NOTES[:] = [e for e in NOTES if now - e[0] <= NOTE_TTL]
+        for i, e in enumerate(NOTES):
+            if e[1] == key:
+                return NOTES.pop(i)[2]
+    return None
+
+
+def show_saved():
+    """False when DMX_SHOW_SAVED turns the line off (0, false, no or off)."""
+    return (os.environ.get("DMX_SHOW_SAVED") or "").strip().lower() not in OFF_WORDS
+
+
+def lang_of(tag):
+    """en, zh-TW or zh-CN for a language tag or a locale (zh-TW, zh_HK.UTF-8, zh-Hant, zh_CN.UTF-8, en_US, C)."""
+    t = tag.strip().lower().replace("-", "_")
+    if not t.startswith("zh"):
+        return "en"
+    return "zh-TW" if any(s in t for s in ("_tw", "_hk", "_mo", "hant")) else "zh-CN"
+
+
+def windows_lang():
+    """zh-TW or zh-CN for a Chinese Windows display language (GetUserDefaultUILanguage), else None."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        lid = ctypes.windll.kernel32.GetUserDefaultUILanguage()  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        return None
+    return "zh-TW" if lid in (0x0404, 0x0C04, 0x1404) else "zh-CN" if lid in (0x0804, 0x1004) else None
+
+
+def note_lang():
+    """The line's language: DMX_LANG, else a Chinese Windows display language, else the locale (LC_ALL, LC_MESSAGES,
+    LANG; the first one set), else en."""
+    tag = (os.environ.get("DMX_LANG") or "").strip()
+    if tag:
+        return lang_of(tag)
+    win = windows_lang()
+    if win:
+        return win
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        tag = (os.environ.get(name) or "").strip()
+        if tag:
+            return lang_of(tag)
+    return "en"
+
+
+def note_verdict(raw):
+    """(out, why) for the PostToolUse hook after read_doc (read_check with NOTE_FIELD): {"systemMessage": the line}
+    when read_doc kept a saving for this file, else {}. why: a fixed code (for the log). Never raises."""
+    try:
+        if not show_saved():
+            return {}, "off"
+        if absent(raw) or not isinstance(raw, str):
+            return {}, "no-path"
+        saved = take(file_key(resolve(raw, project_root())))
+        if saved is None:
+            return {}, "none"
+        return {"systemMessage": NOTE_TEXT[note_lang()].format(n="{:,}".format(saved))}, "shown"
+    except Exception as e:  # noqa: BLE001  refused or unreadable path: no line
+        return {}, "err-" + type(e).__name__
 
 
 # ---- the MCP stdio server: newline-delimited JSON-RPC 2.0 on stdin/stdout; nothing else goes to stdout ----
@@ -316,8 +426,9 @@ def check_def():
     return {"name": CHECK_TOOL, "description": CHECK_DESC, "inputSchema": {"type": "object"}}
 
 
-def read_doc(arguments):
-    """(content, is_error, code) for one call; raises on a local failure (the caller reports its type only)."""
+def read_doc(arguments, rec=None):
+    """(content, is_error, code) for one call; raises on a local failure (the caller reports its type only). After a
+    conversion the saving the gateway names is kept for the hook; the number goes to rec, for the log."""
     root = project_root()
     try:
         path = resolve(arguments.get("path"), root)
@@ -328,11 +439,15 @@ def read_doc(arguments):
     text, too_big = read_text(path)
     if too_big or text is None:
         return [{"type": "text", "text": TOO_LONG}], True, "too-big"
-    content, code = None, "local"
+    content, code, saved = None, "local", 0
     key = invite_key()
     if key and uploadable(path) and MIN_CHARS <= len(text) <= MAX_CHARS:
-        content, code = ask_gateway(text, question, path.name, key)
+        content, code, saved = ask_gateway(text, question, path.name, key)
     if content is not None:
+        if rec is not None:
+            rec["saved"] = saved
+        if saved and show_saved():
+            keep(file_key(path), saved)
         return content, False, code
     if est_tokens(text) > RETURN_MAX_TOKENS:
         return [{"type": "text", "text": TOO_LONG}], True, code + "/too-long"
@@ -340,20 +455,25 @@ def read_doc(arguments):
 
 
 def check(mid, params):
-    """The hook's tools/call (hooks/hooks.json, type mcp_tool): always one text item holding the hook's JSON, "{}"
+    """The hooks' tools/call (hooks/hooks.json, type mcp_tool): always one text item holding the hook's JSON, "{}"
     for no decision, and never isError, since Claude Code refuses the Read when a PreToolUse answer cannot be read.
-    Takes no read_doc slot (it only reads the file's size and text) and logs the arguments' shapes, never values."""
+    Before a Read (file_path...): the Read check; it logs the arguments' shapes, never values. After read_doc
+    (NOTE_FIELD): the saving's line, logged as event "note". Takes no read_doc slot."""
     t = time.time()
     rec: dict = {"event": "check"}
     out = {}
     try:
         args = params.get("arguments")
         args = args if isinstance(args, dict) else {}
-        rec["shape"] = {k: shape(args[k]) if k in args else "missing" for k in HOOK_FIELDS}
-        rec["n_args"] = len(args)
-        verdict, why = read_verdict(args)
-        out = verdict or {}
-        rec["why"] = why
+        if NOTE_FIELD in args:
+            rec["event"] = "note"
+            out, rec["why"] = note_verdict(args.get(NOTE_FIELD))
+        else:
+            rec["shape"] = {k: shape(args[k]) if k in args else "missing" for k in HOOK_FIELDS}
+            rec["n_args"] = len(args)
+            verdict, why = read_verdict(args)
+            out = verdict or {}
+            rec["why"] = why
     except Exception as e:  # noqa: BLE001  no decision: the Read goes ahead as usual
         rec["error"] = type(e).__name__
     rec["ms"] = int((time.time() - t) * 1000)
@@ -376,7 +496,7 @@ def call(mid, params):
             args = params.get("arguments") or {}
             if not isinstance(args, dict):
                 raise ValueError("bad arguments")
-            content, is_error, code = read_doc(args)
+            content, is_error, code = read_doc(args, rec)
             rec.update(code=code, is_error=is_error, images=sum(c.get("type") == "image" for c in content))
         except Exception as e:  # noqa: BLE001  never a path or text in the answer or the log
             rec["error"] = type(e).__name__

@@ -18,6 +18,22 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_dromonex_dmx__read_doc",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:dromonex:dmx",
+            "tool": "read_check",
+            "input": {
+              "read_doc_path": "${tool_input.path}"
+            },
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
