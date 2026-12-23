@@ -1,11 +1,15 @@
 # Dromonex for Claude Code
 
-Dromonex saves tokens in Claude Code. There are two ways to use it:
+Run AI on fewer tokens. Dromonex is a relay service: the long documents, logs and web pages your AI reads are sent in
+a way that uses fewer tokens. Website: https://dromonex.com/
+
+There are two ways to use it with Claude Code:
 
 - **The plugin** (new): Claude reads long text files (notes, logs, articles, docs) through Dromonex, for fewer
   tokens than a whole-file Read. It works with a Claude subscription or an API key.
-- **The gateway setup**: Claude Code's requests go through Dromonex, which saves tokens on long tool outputs of every
-  kind. It needs an Anthropic Console API key; a Claude subscription sign-in does not work with it.
+- **The gateway setup**: Claude Code's requests go through Dromonex, which uses fewer tokens on long documents, logs
+  and web pages; code and short content are passed on as they are. It needs an Anthropic Console API key; a Claude
+  subscription sign-in does not work with it.
 
 You need only one of them: the gateway setup already covers long file reads.
 
@@ -53,7 +57,7 @@ What it does, and what it sends:
 - The server works on the text in memory and never writes the text, the file name or the question to disk or to its
   logs. For each call it records only the time, the result and an estimate of the tokens saved, under your invite
   code.
-- When Dromonex is busy, cannot be reached or does not convert a file, `read_doc` gives Claude the file's own text,
+- When Dromonex is busy, cannot be reached or passes a file on as it is, `read_doc` gives Claude the file's own text,
   so a read never fails because of Dromonex. Without an invite code the plugin changes nothing.
 
 Tested on Windows with Claude Code 2.1.346. Not yet tested on real macOS or Linux machines: if it does not work
@@ -70,6 +74,13 @@ To remove it, in Claude Code:
 
 You need: Claude Code, the invite code above, and an Anthropic Console API key (it starts with `sk-ant-api`; a
 Claude subscription sign-in does not work).
+
+Models: Sonnet and Opus. Haiku requests are passed on unchanged.
+
+Your data: your API key is used only to pass your requests on; it is not written to any database or log. The content of
+your conversations is handled only in the server's memory. Usage records hold only numbers and short codes and are
+deleted after 90 days; copies in backups are normally gone within 112 days. Details:
+[Privacy Policy](https://dromonex.com/privacy/), [Terms of Use](https://dromonex.com/terms/).
 
 ### Install
 
@@ -131,3 +142,6 @@ It removes exactly what the installer added, puts back the settings it replaced 
 and makes a backup first. Backups next to the settings file can contain API keys; delete them when you no longer need
 them.
 
+---
+
+Claude is a trademark of Anthropic. Dromonex is not affiliated with Anthropic and has no partnership with it.
