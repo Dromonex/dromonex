@@ -25,6 +25,9 @@ asks for it (NOTE_TTL seconds at most) and shown once. It is a hook's systemMess
 nothing more is sent for it and nothing is written. A gateway that names no number: no line. The idea of the line is
 from Token Monitor (github.com/Javis603/token-monitor, MIT); no code from it is used.
 
+When the gateway does not take the invite code (a typing mistake, a code that was replaced, paused or has ended), the same
+hook says so, once, and the Read check leaves every Read alone until a code works again.
+
 Settings (environment): DMX_KEY, the invite key (else the install prompt's value, else the first line of
 ~/.dromonex/key); DMX_URL, the gateway (default https://gw.dromonex.com; plain http only to this machine); DMX_LOG,
 a file for one JSON line per call with numbers only (never text, names, paths or the key); nothing is logged without
@@ -42,7 +45,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 GATEWAY = "https://gw.dromonex.com"
 ENDPOINT = "/dmx/read_doc"
 TIMEOUT = 35            # seconds per socket wait; the gateway waits at most 25 s for a conversion (DOC_WAIT)
@@ -108,6 +111,14 @@ NOTE_TEXT = {"en": "Dromonex: about {n} tokens saved on this file (estimate)",
              "zh-TW": "Dromonex：這份約省下 {n} token（估計）",
              "zh-CN": "Dromonex：这份约省下 {n} token（估计）"}
 OFF_WORDS = ("0", "false", "no", "off")
+# The gateway does not take the invite code: said once, and Reads are left alone from then on (CODE)
+REFUSED = ("http-401", "http-403")
+REFUSED_TEXT = {"en": "Dromonex: your invite code was not accepted, so files are read the normal way. Get a code at "
+                      "https://account.dromonex.com and enter it with /plugin configure dromonex@dromonex",
+                "zh-TW": "Dromonex：你的邀請碼沒有被接受，所以檔案照平常的方式讀。到 https://account.dromonex.com 拿邀請碼，"
+                         "再用 /plugin configure dromonex@dromonex 輸入。",
+                "zh-CN": "Dromonex：你的邀请码没有被接受，所以文件照平常的方式读。到 https://account.dromonex.com 拿邀请码，"
+                         "再用 /plugin configure dromonex@dromonex 输入。"}
 
 
 def est_tokens(s):
@@ -302,6 +313,7 @@ def converted_content(raw, suffix=""):
 
 NOTE_LOCK = threading.Lock()
 NOTES = []      # [time.monotonic(), file key, tokens saved], for the PostToolUse hook after read_doc
+CODE = {"refused": False, "told": False}    # what the gateway last said of the invite code, and whether the user knows
 
 
 def file_key(path):
@@ -325,6 +337,25 @@ def take(key):
             if e[1] == key:
                 return NOTES.pop(i)[2]
     return None
+
+
+def heard(code):
+    """Keeps what an answer says of the invite code: refused, or taken. Every other failure says nothing of it."""
+    code = code.split("+")[0]
+    with NOTE_LOCK:
+        if code in REFUSED:
+            CODE["refused"] = True
+        elif code in ("converted", "plain"):
+            CODE.update(refused=False, told=False)
+
+
+def to_tell():
+    """True once after the gateway refused the invite code."""
+    with NOTE_LOCK:
+        if not CODE["refused"] or CODE["told"]:
+            return False
+        CODE["told"] = True
+        return True
 
 
 def show_saved():
@@ -370,8 +401,11 @@ def note_lang():
 
 def note_verdict(raw):
     """(out, why) for the PostToolUse hook after read_doc (read_check with NOTE_FIELD): {"systemMessage": the line}
-    when read_doc kept a saving for this file, else {}. why: a fixed code (for the log). Never raises."""
+    when read_doc kept a saving for this file, or when the gateway did not take the invite code (once), else {}. why: a
+    fixed code (for the log). Never raises."""
     try:
+        if to_tell():
+            return {"systemMessage": REFUSED_TEXT[note_lang()]}, "bad-code"
         if not show_saved():
             return {}, "off"
         if absent(raw) or not isinstance(raw, str):
@@ -443,6 +477,7 @@ def read_doc(arguments, rec=None):
     key = invite_key()
     if key and uploadable(path) and MIN_CHARS <= len(text) <= MAX_CHARS:
         content, code, saved = ask_gateway(text, question, path.name, key)
+        heard(code)
     if content is not None:
         if rec is not None:
             rec["saved"] = saved
@@ -584,8 +619,8 @@ def shape(v):
 def read_verdict(inp):
     """(deny, why) for a Read with these arguments. deny is the hook's output that refuses a whole-file Read (no
     offset, limit or pages) of a long text document (HOOK_EXT, HOOK_MIN_CHARS to MAX_CHARS characters of strict
-    UTF-8, inside the project folder, not secret-looking) while a key is set, and names read_doc in the reason Claude
-    sees; else None, and the Read goes ahead. why: a fixed code (for the log). Never raises."""
+    UTF-8, inside the project folder, not secret-looking) while a key is set and not refused, and names read_doc in the
+    reason Claude sees; else None, and the Read goes ahead. why: a fixed code (for the log). Never raises."""
     try:
         if any(not absent(inp.get(k)) for k in ("offset", "limit", "pages")):
             return None, "part"
@@ -593,6 +628,8 @@ def read_verdict(inp):
             return None, "no-key"
         if gateway_url() is None:
             return None, "no-url"
+        if CODE["refused"]:
+            return None, "bad-code"
         raw = inp.get("file_path")
         if absent(raw) or not isinstance(raw, str):
             return None, "no-path"

@@ -1,6 +1,6 @@
 {
   "name": "dromonex",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Long text files (notes, logs, articles, docs) are read for fewer tokens than a whole-file Read. Works with a Claude subscription or an API key.",
   "author": {"name": "Dromonex", "url": "https://dromonex.com"},
   "homepage": "https://dromonex.com",
@@ -8,8 +8,8 @@
   "userConfig": {
     "dmx_key": {
       "type": "string",
-      "title": "Dromonex invite key",
-      "description": "Your Dromonex invite key. It is sent only to the Dromonex gateway, with the text of the files the read_doc tool reads.",
+      "title": "Dromonex invite code",
+      "description": "Your own invite code from https://account.dromonex.com. It is sent only to the Dromonex gateway, with the text of the files the read_doc tool reads.",
       "sensitive": true,
       "required": false
     }

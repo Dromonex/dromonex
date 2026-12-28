@@ -13,23 +13,28 @@ There are two ways to use it with Claude Code:
 
 You need only one of them: the gateway setup already covers long file reads.
 
-**Free test, shared server.** Dromonex is in a free test. Everyone uses the same invite code, for both ways:
+**Your invite code.** Dromonex is in a free test. Both ways need an invite code of your own: sign up at
+https://account.dromonex.com/signup, confirm your email address, and copy the code (it is shown once). On the same site you
+see what you have saved this month, and you can pause the code or replace it.
+
+To try Dromonex before you sign up, use the shared code. It works for both ways until we announce its end on
+https://dromonex.com/, at least 30 days ahead:
 
 ```
 dmx_hRfDyoyBeBH9aLPspclSxkxSRtNrB86lgM8CggIhliQ
 ```
 
-It runs on one small shared server. When many people use it at the same time, requests wait their turn, so Claude
-Code can be slower. With the plugin, a file is read the normal way when Dromonex is busy or cannot be reached. With
-the gateway setup, if a wait gets too long, Dromonex answers "busy" and Claude Code retries on its own; nothing is
-sent to Anthropic while a request waits, so you are not billed for it. You always use your own Anthropic account
-(Anthropic bills you directly). For more capacity, a team setup or anything else, contact service@dromonex.com
-(never put your API key in an email).
+**Shared server.** Dromonex runs on one small shared server. When many people use it at the same time, requests wait
+their turn, so Claude Code can be slower. With the plugin, a file is read the normal way when Dromonex is busy or
+cannot be reached. With the gateway setup, if a wait gets too long, Dromonex answers "busy" and Claude Code retries on
+its own; nothing is sent to Anthropic while a request waits, so you are not billed for it. You always use your own
+Anthropic account (Anthropic bills you directly). For more capacity, a team setup or anything else, contact
+service@dromonex.com (never put your API key in an email).
 
 ## The plugin
 
 You need: Claude Code 2.1.285 or later, Python 3.8 or later (on Windows `py` or `python`, on macOS and Linux
-`python3` or `python`, or set `DMX_PYTHON` to the path of one), and the invite code above.
+`python3` or `python`, or set `DMX_PYTHON` to the path of one), and an invite code.
 
 In Claude Code, run these three commands one at a time:
 
@@ -39,9 +44,9 @@ In Claude Code, run these three commands one at a time:
 /plugin configure dromonex@dromonex
 ```
 
-At the third one, enter the invite code above as your Dromonex invite key. Then restart Claude Code. If adding the
-marketplace fails because you have no SSH key for GitHub, start Claude Code with the environment variable
-`CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` and try again.
+At the third one, paste your invite code. Then restart Claude Code. If adding the marketplace fails because you have
+no SSH key for GitHub, start Claude Code with the environment variable `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` and try
+again.
 
 What it does, and what it sends:
 
@@ -58,15 +63,17 @@ What it does, and what it sends:
   logs. For each call it records only the time, the result and an estimate of the tokens saved, under your invite
   code.
 - When Dromonex is busy, cannot be reached or passes a file on as it is, `read_doc` gives Claude the file's own text,
-  so a read never fails because of Dromonex. Without an invite code the plugin changes nothing.
+  so a read never fails because of Dromonex. Without an invite code the plugin changes nothing. If your code is not accepted
+  (a typing mistake, or a code you have replaced or paused), Claude Code shows you one line that says so, and files are read
+  the normal way. To enter another code, run `/plugin configure dromonex@dromonex` again and restart Claude Code.
 - When `read_doc` has saved tokens on a file, Claude Code shows you one line such as "Dromonex: about 4,700 tokens saved on
   this file (estimate)". The number comes from the Dromonex server with its answer; it is reckoned against a whole-file Read
   of the same file and is low on purpose. The line costs no tokens (Claude does not see it), and nothing more is sent or
   recorded for it. To turn it off, set the environment variable `DMX_SHOW_SAVED=0`. It is in English, or in Chinese if your
   system's language is Chinese; `DMX_LANG` (`en`, `zh-TW` or `zh-CN`) sets it yourself.
 
-Tested on Windows: with Claude Code 2.1.346, and version 0.2.0 with 2.1.358 in the terminal and in the VS Code extension. Not
-yet tested on real macOS or Linux machines: if it does not work there, please tell us at service@dromonex.com.
+Tested on Windows: with Claude Code 2.1.346; version 0.2.0 with 2.1.358 in the terminal and in the VS Code extension; version
+0.3.0 with 2.1.358 in the terminal. Not yet tested on real macOS or Linux machines: if it does not work there, please tell us at service@dromonex.com.
 
 To remove it, in Claude Code:
 
@@ -77,7 +84,7 @@ To remove it, in Claude Code:
 
 ## The gateway setup (API key only)
 
-You need: Claude Code, the invite code above, and an Anthropic Console API key (it starts with `sk-ant-api`; a
+You need: Claude Code, an invite code, and an Anthropic Console API key (it starts with `sk-ant-api`; a
 Claude subscription sign-in does not work).
 
 Models: Sonnet and Opus. Haiku requests are passed on unchanged.
