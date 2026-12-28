@@ -1,4 +1,5 @@
-# Dromonex installer for Claude Code on Windows (Windows PowerShell 5.1 or PowerShell 7).
+# Dromonex installer for Claude Code on Windows. Tested in Windows PowerShell 5.1; written for PowerShell 7 too, but not
+# tested there yet.
 #
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Dromonex/dromonex/main/install.ps1))) -Lang zh-TW
 #
@@ -26,7 +27,7 @@ param(
     [Alias('ReplaceBaseUrl')][switch]$Replace
 )
 
-# ---- Dromonex shared code for install.ps1 and uninstall.ps1 (Windows PowerShell 5.1 or PowerShell 7) ----
+# ---- Dromonex shared code for install.ps1 and uninstall.ps1 ----
 # The settings file is read and written with a small JSON reader and writer below, so that the order of keys, the
 # exact numbers and every unrelated setting stay as they were (ConvertFrom-Json / ConvertTo-Json in 5.1 do not).
 
@@ -264,12 +265,14 @@ $DmxTexts = @{
         invalid_json = 'This file is not valid JSON ({0}). Nothing was changed. Fix it, or move it somewhere else, then run this again.'
         bad_shape = 'This file has a value of an unexpected kind at "{0}". Nothing was changed. Fix it, then run this again.'
         base_conflict = 'ANTHROPIC_BASE_URL is already set to {0}. Dromonex will replace it with {1}.'
-        env_conflict = 'Your settings also have {0}. With it, Claude Code would not send your requests through Dromonex with your API key. Dromonex will remove it.'
+        env_conflict = 'Your settings also have {0}. With it, Claude Code would not send your requests through Dromonex with your API key. Dromonex will take the old value out.'
         helper_conflict = 'Your settings also have apiKeyHelper (a command that gives Claude Code a key). Dromonex will remove it, so that your API key is the one used.'
-        conflict_undo = 'The uninstaller puts the old values back.'
+        conflict_undo = 'The uninstaller puts the old values back, or tells you which file has them.'
+        conflict_backup = 'The old values will be in the backup of your settings file.'
         ask_replace = 'Go ahead? Type y and press Enter: '
         replace_flag = 'Nothing was changed. To go ahead, run the installer again with {0}.'
         shell_env = 'Note: your environment (outside the settings file) sets {0}. The installer does not change that. If Claude Code does not use Dromonex after the restart, remove it from your shell profile or system environment variables and open a new terminal.'
+        key_outside = 'Note: your environment (outside the settings file) also sets ANTHROPIC_API_KEY. Claude Code uses the key in the settings file, but it may warn about two keys when it starts. Take the other one out if you do not need it.'
         bad_number = 'This file has a number that this installer cannot write back exactly ({0}). Nothing was changed. Write that number in a simpler form (for example 1 instead of 1.0), then run this again.'
         ask_key = 'Paste your Anthropic API key (from console.anthropic.com) and press Enter. It is not shown on the screen: '
         key_env = 'Using the API key from DROMONEX_API_KEY.'
@@ -277,9 +280,17 @@ $DmxTexts = @{
         key_oauth = 'This is a Claude subscription sign-in token (sk-ant-oat...), not an API key. Dromonex needs an Anthropic Console API key (it starts with sk-ant-api). Nothing was changed.'
         key_bad = 'This does not look like an Anthropic Console API key (it starts with sk-ant-api). Nothing was changed.'
         done = 'Done. Changed in {0}:'
-        ch_env = '  - env: ANTHROPIC_BASE_URL = {0}, ANTHROPIC_API_KEY (your key), ANTHROPIC_CUSTOM_HEADERS (your invite code)'
-        ch_replaced = '  - the earlier ANTHROPIC_BASE_URL ({0}) was replaced; the uninstaller puts it back'
-        ch_removed = '  - removed {0}; the uninstaller puts it back'
+        ch_env = '  - env: ANTHROPIC_BASE_URL = {0}, ANTHROPIC_AUTH_TOKEN (your API key), ANTHROPIC_CUSTOM_HEADERS (your invite code)'
+        ch_replaced = '  - the earlier ANTHROPIC_BASE_URL ({0}) was replaced; {1}'
+        ch_removed = '  - took out the earlier {0}; {1}'
+        ch_key_moved = '  - ANTHROPIC_API_KEY is gone: your key is in ANTHROPIC_AUTH_TOKEN now, which the VS Code extension also uses without a question'
+        ch_key_kept = '  - took out the ANTHROPIC_API_KEY that was in the file, so that only one key is used; {0}'
+        ch_goes_back = 'the uninstaller puts it back'
+        ch_in_backup = 'it is in the backup'
+        ch_dropped = '  - these values from before an earlier installation are no longer kept for the uninstaller: {0}; they are in {1}'
+        ch_haiku = '  - env: ANTHROPIC_DEFAULT_HAIKU_MODEL = {0}, so that Claude Code keeps using the small, cheap model for titles and page summaries'
+        ch_haiku_outside = '  - ANTHROPIC_DEFAULT_HAIKU_MODEL is already set in your environment, so the installer does not set it here'
+        ch_key_replaced = '  - replaced the API key that was in ANTHROPIC_AUTH_TOKEN; the earlier one is in the backup'
         ch_window_set = '  - autoCompactWindow: 200000'
         ch_window_kept = '  - autoCompactWindow: you already had {0}, kept it'
         ch_window_same = '  - autoCompactWindow: already 200000'
@@ -292,17 +303,25 @@ $DmxTexts = @{
         backup_note = 'Backups next to the settings file can contain API keys; delete them when you no longer need them.'
         undo = 'To undo, run:'
         restart = 'Restart Claude Code: sessions that were already open still use the old settings.'
-        first_time = 'The first time, Claude Code may ask whether to use the API key from your settings: answer yes.'
+        first_time = 'You do not need to sign in: Claude Code in the terminal and its VS Code extension use the key from your settings.'
         failed = 'Something went wrong: {0}'
         no_tty = 'Cannot ask for the API key here because there is no terminal. Run this in a terminal (for automation, set DROMONEX_API_KEY). Nothing was changed.'
         no_runtime = 'This installer needs python3 or Node.js to edit the settings file, and found neither. Nothing was changed. Install one of them and run this again, or copy the settings block from your Dromonex key page into the settings file by hand.'
         no_runtime_u = 'This uninstaller needs python3 or Node.js to edit the settings file, and found neither. Nothing was changed. You can also remove the Dromonex lines from the settings file by hand.'
         u_removed = 'Removed Dromonex from {0}:'
         u_restored_base = '  - ANTHROPIC_BASE_URL is back to {0}'
-        u_restored_key = '  - ANTHROPIC_API_KEY is back to your earlier value'
+        u_restored_key = '  - ANTHROPIC_API_KEY is back to its earlier value'
         u_restored_env = '  - put back: {0}'
-        u_removed_env = '  - removed the Dromonex ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY and x-dmx-key header'
+        u_removed_env = '  - removed the Dromonex entries: {0}'
+        u_removed_key = '  - removed your API key from {0}; it is in the backup'
         u_base_left = '  - ANTHROPIC_BASE_URL is {0}, which Dromonex did not set; left as it is'
+        u_not_back = '  - so that no key is sent to the wrong place, these earlier values were not put back: {0}; they are in {1}'
+        u_taken = '  - other values stand there now, so these earlier values were not put back: {0}; they are in {1}'
+        u_key_left = '  - an API key is still in {0}; delete it there if you no longer need it'
+        u_key_there = 'Note: this file still has an API key in ANTHROPIC_AUTH_TOKEN. It was left as it is, because the uninstaller cannot tell who put it there. Delete that line by hand if you do not need it.'
+        u_key_haiku_there = 'Note: this file still has an API key in ANTHROPIC_AUTH_TOKEN, and a line ANTHROPIC_DEFAULT_HAIKU_MODEL. Both were left as they are, because the uninstaller cannot tell who put them there. Delete them by hand if you do not need them.'
+        u_tmp = '  - deleted a leftover temporary file, which could hold your API key: {0}'
+        u_haiku = '  - removed ANTHROPIC_DEFAULT_HAIKU_MODEL'
         u_window_removed = '  - removed autoCompactWindow'
         u_window_left = '  - autoCompactWindow {0} was not set by Dromonex; left as it is'
         u_hooks = '  - removed the Dromonex hooks ({0})'
@@ -327,12 +346,14 @@ $DmxTexts = @{
         invalid_json = '\u9019\u500b\u6a94\u6848\u4e0d\u662f\u6709\u6548\u7684 JSON\uff08{0}\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002\u8acb\u5148\u4fee\u597d\u5b83\uff0c\u6216\u628a\u5b83\u79fb\u5230\u5225\u8655\uff0c\u518d\u57f7\u884c\u4e00\u6b21\u3002'
         bad_shape = '\u9019\u500b\u6a94\u6848\u5728\u300c{0}\u300d\u7684\u5167\u5bb9\u683c\u5f0f\u4e0d\u5c0d\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002\u8acb\u5148\u4fee\u597d\u5b83\uff0c\u518d\u57f7\u884c\u4e00\u6b21\u3002'
         base_conflict = 'ANTHROPIC_BASE_URL \u76ee\u524d\u8a2d\u70ba {0}\u3002Dromonex \u6703\u628a\u5b83\u63db\u6210 {1}\u3002'
-        env_conflict = '\u4f60\u7684\u8a2d\u5b9a\u88e1\u9084\u6709 {0}\u3002\u6709\u5b83\u5728\uff0cClaude Code \u4e0d\u6703\u7528\u4f60\u7684 API \u91d1\u9470\u7d93\u904e Dromonex \u9001\u51fa\u8acb\u6c42\u3002Dromonex \u6703\u628a\u5b83\u79fb\u9664\u3002'
+        env_conflict = '\u4f60\u7684\u8a2d\u5b9a\u88e1\u9084\u6709 {0}\u3002\u6709\u5b83\u5728\uff0cClaude Code \u4e0d\u6703\u7528\u4f60\u7684 API \u91d1\u9470\u7d93\u904e Dromonex \u9001\u51fa\u8acb\u6c42\u3002Dromonex \u6703\u628a\u539f\u672c\u7684\u503c\u62ff\u6389\u3002'
         helper_conflict = '\u4f60\u7684\u8a2d\u5b9a\u88e1\u9084\u6709 apiKeyHelper\uff08\u63d0\u4f9b\u91d1\u9470\u7d66 Claude Code \u7684\u6307\u4ee4\uff09\u3002Dromonex \u6703\u628a\u5b83\u79fb\u9664\uff0c\u8b93 Claude Code \u4f7f\u7528\u4f60\u7684 API \u91d1\u9470\u3002'
-        conflict_undo = '\u79fb\u9664\u7a0b\u5f0f\u6703\u628a\u539f\u672c\u7684\u503c\u653e\u56de\u53bb\u3002'
+        conflict_undo = '\u79fb\u9664\u7a0b\u5f0f\u6703\u628a\u539f\u672c\u7684\u503c\u653e\u56de\u53bb\uff0c\u6216\u544a\u8a34\u4f60\u5b83\u5011\u5728\u54ea\u500b\u6a94\u6848\u3002'
+        conflict_backup = '\u539f\u672c\u7684\u503c\u6703\u7559\u5728\u8a2d\u5b9a\u6a94\u7684\u5099\u4efd\u88e1\u3002'
         ask_replace = '\u8981\u7e7c\u7e8c\u55ce\uff1f\u8f38\u5165 y \u5f8c\u6309 Enter\uff1a'
         replace_flag = '\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002\u8981\u7e7c\u7e8c\u7684\u8a71\uff0c\u8acb\u52a0\u4e0a {0} \u518d\u57f7\u884c\u4e00\u6b21\u5b89\u88dd\u3002'
         shell_env = '\u63d0\u9192\uff1a\u4f60\u7684\u74b0\u5883\u8b8a\u6578\uff08\u8a2d\u5b9a\u6a94\u4ee5\u5916\uff09\u8a2d\u4e86 {0}\u3002\u5b89\u88dd\u7a0b\u5f0f\u4e0d\u6703\u6539\u5b83\u3002\u5982\u679c\u91cd\u65b0\u555f\u52d5\u5f8c Claude Code \u6c92\u6709\u7d93\u904e Dromonex\uff0c\u8acb\u5f9e shell \u8a2d\u5b9a\u6a94\u6216\u7cfb\u7d71\u74b0\u5883\u8b8a\u6578\u522a\u6389\u5b83\uff0c\u518d\u958b\u4e00\u500b\u65b0\u7684\u7d42\u7aef\u6a5f\u3002'
+        key_outside = '\u63d0\u9192\uff1a\u4f60\u7684\u74b0\u5883\u8b8a\u6578\uff08\u8a2d\u5b9a\u6a94\u4ee5\u5916\uff09\u4e5f\u8a2d\u4e86 ANTHROPIC_API_KEY\u3002Claude Code \u6703\u7528\u8a2d\u5b9a\u6a94\u88e1\u7684\u91d1\u9470\uff0c\u4f46\u555f\u52d5\u6642\u53ef\u80fd\u6703\u63d0\u9192\u4f60\u6709\u5169\u628a\u91d1\u9470\u3002\u7528\u4e0d\u5230\u53e6\u4e00\u628a\u7684\u8a71\uff0c\u8acb\u628a\u5b83\u62ff\u6389\u3002'
         bad_number = '\u9019\u500b\u6a94\u6848\u88e1\u6709\u4e00\u500b\u6578\u5b57\uff0c\u9019\u500b\u5b89\u88dd\u7a0b\u5f0f\u7121\u6cd5\u539f\u6a23\u5beb\u56de\uff08{0}\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002\u8acb\u628a\u90a3\u500b\u6578\u5b57\u6539\u6210\u8f03\u7c21\u55ae\u7684\u5beb\u6cd5\uff08\u4f8b\u5982 1.0 \u6539\u6210 1\uff09\uff0c\u518d\u57f7\u884c\u4e00\u6b21\u3002'
         ask_key = '\u8acb\u8cbc\u4e0a\u4f60\u7684 Anthropic API \u91d1\u9470\uff08\u5728 console.anthropic.com \u53d6\u5f97\uff09\uff0c\u518d\u6309 Enter\u3002\u8f38\u5165\u6642\u756b\u9762\u4e0d\u6703\u986f\u793a\uff1a'
         key_env = '\u4f7f\u7528 DROMONEX_API_KEY \u88e1\u7684 API \u91d1\u9470\u3002'
@@ -340,9 +361,17 @@ $DmxTexts = @{
         key_oauth = '\u9019\u662f Claude \u8a02\u95b1\u65b9\u6848\u7684\u767b\u5165\u6191\u8b49\uff08sk-ant-oat...\uff09\uff0c\u4e0d\u662f API \u91d1\u9470\u3002Dromonex \u9700\u8981 Anthropic Console \u7684 API \u91d1\u9470\uff08\u4ee5 sk-ant-api \u958b\u982d\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         key_bad = '\u9019\u770b\u8d77\u4f86\u4e0d\u662f Anthropic Console \u7684 API \u91d1\u9470\uff08\u61c9\u8a72\u4ee5 sk-ant-api \u958b\u982d\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         done = '\u5b8c\u6210\u3002{0} \u88e1\u6539\u4e86\u9019\u4e9b\uff1a'
-        ch_env = '  - env\uff1aANTHROPIC_BASE_URL = {0}\u3001ANTHROPIC_API_KEY\uff08\u4f60\u7684\u91d1\u9470\uff09\u3001ANTHROPIC_CUSTOM_HEADERS\uff08\u4f60\u7684\u9080\u8acb\u78bc\uff09'
-        ch_replaced = '  - \u539f\u672c\u7684 ANTHROPIC_BASE_URL\uff08{0}\uff09\u5df2\u63db\u6389\uff1b\u79fb\u9664\u7a0b\u5f0f\u6703\u628a\u5b83\u653e\u56de\u53bb'
-        ch_removed = '  - \u5df2\u79fb\u9664 {0}\uff1b\u79fb\u9664\u7a0b\u5f0f\u6703\u628a\u5b83\u653e\u56de\u53bb'
+        ch_env = '  - env\uff1aANTHROPIC_BASE_URL = {0}\u3001ANTHROPIC_AUTH_TOKEN\uff08\u4f60\u7684 API \u91d1\u9470\uff09\u3001ANTHROPIC_CUSTOM_HEADERS\uff08\u4f60\u7684\u9080\u8acb\u78bc\uff09'
+        ch_replaced = '  - \u539f\u672c\u7684 ANTHROPIC_BASE_URL\uff08{0}\uff09\u5df2\u63db\u6389\uff1b{1}'
+        ch_removed = '  - \u5df2\u62ff\u6389\u539f\u672c\u7684 {0}\uff1b{1}'
+        ch_key_moved = '  - \u5df2\u62ff\u6389 ANTHROPIC_API_KEY\uff1a\u4f60\u7684\u91d1\u9470\u6539\u653e\u5728 ANTHROPIC_AUTH_TOKEN\uff0cVS Code \u64f4\u5145\u5957\u4ef6\u4e5f\u6703\u76f4\u63a5\u4f7f\u7528\uff0c\u4e0d\u6703\u518d\u554f'
+        ch_key_kept = '  - \u5df2\u62ff\u6389\u6a94\u6848\u88e1\u539f\u672c\u7684 ANTHROPIC_API_KEY\uff0c\u8b93 Claude Code \u53ea\u7528\u4e00\u628a\u91d1\u9470\uff1b{0}'
+        ch_goes_back = '\u79fb\u9664\u7a0b\u5f0f\u6703\u628a\u5b83\u653e\u56de\u53bb'
+        ch_in_backup = '\u5099\u4efd\u6a94\u88e1\u9084\u6709'
+        ch_dropped = '  - \u5148\u524d\u90a3\u6b21\u5b89\u88dd\u8a18\u4e0b\u7684\u9019\u4e9b\u539f\u672c\u7684\u503c\uff0c\u79fb\u9664\u7a0b\u5f0f\u4e4b\u5f8c\u4e0d\u6703\u518d\u653e\u56de\u53bb\uff1a{0}\uff1b\u5b83\u5011\u5728 {1}'
+        ch_haiku = '  - env\uff1aANTHROPIC_DEFAULT_HAIKU_MODEL = {0}\uff0c\u8b93 Claude Code \u7522\u751f\u6a19\u984c\u3001\u6574\u7406\u7db2\u9801\u6642\uff0c\u7167\u6a23\u7528\u4fbf\u5b9c\u7684\u5c0f\u6a21\u578b'
+        ch_haiku_outside = '  - \u4f60\u7684\u74b0\u5883\u8b8a\u6578\u5df2\u7d93\u8a2d\u4e86 ANTHROPIC_DEFAULT_HAIKU_MODEL\uff0c\u6240\u4ee5\u5b89\u88dd\u7a0b\u5f0f\u4e0d\u5728\u9019\u88e1\u8a2d\u5b9a'
+        ch_key_replaced = '  - \u5df2\u63db\u6389 ANTHROPIC_AUTH_TOKEN \u88e1\u539f\u672c\u7684 API \u91d1\u9470\uff1b\u539f\u672c\u90a3\u628a\u5728\u5099\u4efd\u6a94\u88e1'
         ch_window_set = '  - autoCompactWindow\uff1a200000'
         ch_window_kept = '  - autoCompactWindow\uff1a\u4f60\u539f\u672c\u8a2d\u7684\u662f {0}\uff0c\u4fdd\u7559\u4e0d\u52d5'
         ch_window_same = '  - autoCompactWindow\uff1a\u539f\u672c\u5c31\u662f 200000'
@@ -355,7 +384,7 @@ $DmxTexts = @{
         backup_note = '\u8a2d\u5b9a\u6a94\u65c1\u908a\u7684\u5099\u4efd\u53ef\u80fd\u542b\u6709 API \u91d1\u9470\uff0c\u4e0d\u9700\u8981\u6642\u8acb\u522a\u6389\u3002'
         undo = '\u8981\u9084\u539f\uff0c\u8acb\u57f7\u884c\uff1a'
         restart = '\u8acb\u91cd\u65b0\u555f\u52d5 Claude Code\uff1a\u5df2\u7d93\u958b\u8457\u7684\u5c0d\u8a71\u9084\u5728\u7528\u820a\u8a2d\u5b9a\u3002'
-        first_time = '\u7b2c\u4e00\u6b21\u4f7f\u7528\u6642\uff0cClaude Code \u53ef\u80fd\u6703\u554f\u8981\u4e0d\u8981\u4f7f\u7528\u8a2d\u5b9a\u88e1\u7684 API \u91d1\u9470\uff1a\u8acb\u9078 yes\u3002'
+        first_time = '\u4e0d\u9700\u8981\u767b\u5165\uff1a\u7d42\u7aef\u6a5f\u88e1\u7684 Claude Code \u548c\u5b83\u7684 VS Code \u64f4\u5145\u5957\u4ef6\u90fd\u6703\u76f4\u63a5\u4f7f\u7528\u8a2d\u5b9a\u88e1\u7684\u91d1\u9470\u3002'
         failed = '\u767c\u751f\u932f\u8aa4\uff1a{0}'
         no_tty = '\u9019\u88e1\u6c92\u6709\u7d42\u7aef\u6a5f\uff0c\u7121\u6cd5\u8f38\u5165 API \u91d1\u9470\u3002\u8acb\u5728\u7d42\u7aef\u6a5f\u88e1\u57f7\u884c\uff08\u81ea\u52d5\u5316\u6642\u8acb\u8a2d\u5b9a DROMONEX_API_KEY\uff09\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002'
         no_runtime = '\u9019\u500b\u5b89\u88dd\u7a0b\u5f0f\u9700\u8981 python3 \u6216 Node.js \u4f86\u4fee\u6539\u8a2d\u5b9a\u6a94\uff0c\u4f46\u5169\u500b\u90fd\u627e\u4e0d\u5230\u3002\u6c92\u6709\u505a\u4efb\u4f55\u8b8a\u66f4\u3002\u8acb\u5148\u5b89\u88dd\u5176\u4e2d\u4e00\u500b\u518d\u57f7\u884c\u4e00\u6b21\uff0c\u6216\u628a Dromonex \u91d1\u9470\u9801\u9762\u4e0a\u7684\u8a2d\u5b9a\u5167\u5bb9\u624b\u52d5\u8cbc\u9032\u8a2d\u5b9a\u6a94\u3002'
@@ -364,8 +393,16 @@ $DmxTexts = @{
         u_restored_base = '  - ANTHROPIC_BASE_URL \u5df2\u6539\u56de {0}'
         u_restored_key = '  - ANTHROPIC_API_KEY \u5df2\u6539\u56de\u539f\u672c\u7684\u503c'
         u_restored_env = '  - \u5df2\u653e\u56de\uff1a{0}'
-        u_removed_env = '  - \u5df2\u79fb\u9664 Dromonex \u7684 ANTHROPIC_BASE_URL\u3001ANTHROPIC_API_KEY \u548c x-dmx-key \u6a19\u982d'
+        u_removed_env = '  - \u5df2\u79fb\u9664 Dromonex \u7684\u9805\u76ee\uff1a{0}'
+        u_removed_key = '  - \u5df2\u79fb\u9664 {0} \u88e1\u4f60\u7684 API \u91d1\u9470\uff1b\u5099\u4efd\u6a94\u88e1\u9084\u6709'
         u_base_left = '  - ANTHROPIC_BASE_URL \u662f {0}\uff0c\u4e0d\u662f Dromonex \u8a2d\u7684\uff0c\u4fdd\u7559\u4e0d\u52d5'
+        u_not_back = '  - \u70ba\u4e86\u4e0d\u8b93\u91d1\u9470\u9001\u932f\u5730\u65b9\uff0c\u9019\u4e9b\u539f\u672c\u7684\u503c\u6c92\u6709\u653e\u56de\u53bb\uff1a{0}\uff1b\u5b83\u5011\u5728 {1}'
+        u_taken = '  - \u73fe\u5728\u5df2\u7d93\u6709\u5225\u7684\u503c\uff0c\u6240\u4ee5\u9019\u4e9b\u539f\u672c\u7684\u503c\u6c92\u6709\u653e\u56de\u53bb\uff1a{0}\uff1b\u5b83\u5011\u5728 {1}'
+        u_key_left = '  - {0} \u88e1\u9084\u6709 API \u91d1\u9470\uff1b\u4e0d\u518d\u9700\u8981\u7684\u8a71\uff0c\u8acb\u5728\u90a3\u88e1\u522a\u6389'
+        u_key_there = '\u63d0\u9192\uff1a\u9019\u500b\u6a94\u6848\u7684 ANTHROPIC_AUTH_TOKEN \u88e1\u9084\u6709\u4e00\u628a API \u91d1\u9470\u3002\u79fb\u9664\u7a0b\u5f0f\u7121\u6cd5\u5224\u65b7\u662f\u8ab0\u653e\u7684\uff0c\u6240\u4ee5\u4fdd\u7559\u4e0d\u52d5\u3002\u7528\u4e0d\u5230\u7684\u8a71\uff0c\u8acb\u624b\u52d5\u522a\u6389\u90a3\u4e00\u884c\u3002'
+        u_key_haiku_there = '\u63d0\u9192\uff1a\u9019\u500b\u6a94\u6848\u7684 ANTHROPIC_AUTH_TOKEN \u88e1\u9084\u6709\u4e00\u628a API \u91d1\u9470\uff0c\u53e6\u5916\u9084\u6709\u4e00\u884c ANTHROPIC_DEFAULT_HAIKU_MODEL\u3002\u79fb\u9664\u7a0b\u5f0f\u7121\u6cd5\u5224\u65b7\u662f\u8ab0\u653e\u7684\uff0c\u6240\u4ee5\u90fd\u4fdd\u7559\u4e0d\u52d5\u3002\u7528\u4e0d\u5230\u7684\u8a71\uff0c\u8acb\u624b\u52d5\u522a\u6389\u3002'
+        u_tmp = '  - \u5df2\u522a\u9664\u6b98\u7559\u7684\u66ab\u5b58\u6a94\uff0c\u88e1\u9762\u53ef\u80fd\u6709\u4f60\u7684 API \u91d1\u9470\uff1a{0}'
+        u_haiku = '  - \u5df2\u79fb\u9664 ANTHROPIC_DEFAULT_HAIKU_MODEL'
         u_window_removed = '  - \u5df2\u79fb\u9664 autoCompactWindow'
         u_window_left = '  - autoCompactWindow {0} \u4e0d\u662f Dromonex \u8a2d\u7684\uff0c\u4fdd\u7559\u4e0d\u52d5'
         u_hooks = '  - \u5df2\u79fb\u9664 Dromonex \u7684 hook\uff08{0} \u500b\uff09'
@@ -381,7 +418,19 @@ $DmxWindow = '200000'
 $DmxMatcher = 'Read|Bash|PowerShell|WebFetch'
 $DmxMark = 'dromonex-reminder'
 $DmxCompactMark = "echo 'Compaction instructions:"
-# Settings that make Claude Code send another credential instead of ANTHROPIC_API_KEY, or use another provider.
+# The person's key goes into $DmxToken: Claude Code's extension for VS Code uses it at once, but ignores $DmxOldKey until
+# it was approved in the terminal program. Installers before 2026-12-28 wrote $DmxOldKey; a state file without key_var is
+# theirs.
+$DmxToken = 'ANTHROPIC_AUTH_TOKEN'
+$DmxOldKey = 'ANTHROPIC_API_KEY'
+# With $DmxToken set, Claude Code runs its small background tasks (titles, summaries of fetched pages) on the main model, not
+# on the far cheaper Haiku, unless this variable names a model.
+$DmxHaikuVar = 'ANTHROPIC_DEFAULT_HAIKU_MODEL'
+$DmxHaiku = 'claude-haiku-5-5'
+# What the first installers that wrote it wrote: for a state file without haiku_value. Never change this one.
+$DmxHaikuFirst = 'claude-haiku-5-5'
+$DmxTmpEnd = '.dromonex-tmp'
+# Settings that hold another credential, or make Claude Code use another provider.
 $DmxConflictEnv = @('ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
     'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD')
 $DmxHelper = 'apiKeyHelper'
@@ -449,23 +498,33 @@ function Resolve-DmxPath([string]$path) {
 # Writes UTF-8 without BOM through a temporary file next to the real file, then swaps it in.
 function Write-DmxFile([string]$path, [string]$text) {
     $path = Resolve-DmxPath $path
-    $tmp = $path + '.dromonex-tmp'
-    [IO.File]::WriteAllText($tmp, $text, (New-Object Text.UTF8Encoding($false)))
-    if ([IO.File]::Exists($path)) {
-        # [NullString]::Value: a plain $null would reach Replace as "" and make it fail every time.
-        try { [IO.File]::Replace($tmp, $path, [NullString]::Value) }
-        catch { [IO.File]::Copy($tmp, $path, $true); [IO.File]::Delete($tmp) }
-    } else {
-        [IO.File]::Move($tmp, $path)
+    $tmp = $path + $DmxTmpEnd
+    try {
+        [IO.File]::WriteAllText($tmp, $text, (New-Object Text.UTF8Encoding($false)))
+        if ([IO.File]::Exists($path)) {
+            # [NullString]::Value: a plain $null would reach Replace as "" and make it fail every time.
+            try { [IO.File]::Replace($tmp, $path, [NullString]::Value) }
+            catch { [IO.File]::Copy($tmp, $path, $true) }
+        } else {
+            [IO.File]::Move($tmp, $path)
+        }
+    } finally {
+        $null = Remove-DmxFile $tmp    # it can hold the API key
     }
 }
 
-function Backup-DmxFile([string]$path) {
+function Remove-DmxFile([string]$path) {
+    if (-not [IO.File]::Exists($path)) { return $false }
+    try { [IO.File]::Delete($path); return $true } catch { return $false }
+}
+
+# Copies the settings file to a new backup name next to it; with $text: writes the text there.
+function Backup-DmxFile([string]$path, [string]$text = '') {
     $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
     $b = $path + '.dromonex-backup-' + $stamp
     $i = 2
     while ([IO.File]::Exists($b)) { $b = $path + '.dromonex-backup-' + $stamp + '-' + $i; $i++ }
-    [IO.File]::Copy($path, $b)
+    if ($text) { Write-DmxFile $b $text } else { [IO.File]::Copy($path, $b) }
     return $b
 }
 
@@ -486,6 +545,87 @@ function Test-DmxActive($v) {
     if ($v -is [string]) { return (@('', '0', 'false', 'no', 'off') -notcontains $v.Trim().ToLowerInvariant()) }
     if ($v -is [DmxNum]) { return ($v.Raw -notmatch '^-?0(\.0+)?([eE][+-]?[0-9]+)?$') }
     return $true
+}
+# An Anthropic Console API key: the only kind of key the installers write.
+function Test-DmxConsole($v) {
+    return (($v -is [string]) -and $v.Trim().StartsWith('sk-' + 'ant-api', [StringComparison]::Ordinal))
+}
+# Nothing stands there: not set, null or blank.
+function Test-DmxFree($v) { return ($null -eq $v -or ($v -is [string] -and -not $v.Trim())) }
+function Test-DmxSame($a, $b) {
+    return ($null -ne $a -and $null -ne $b -and [DmxJson]::Dump($a, $false) -ceq [DmxJson]::Dump($b, $false))
+}
+# The model name an earlier installation wrote into $DmxHaikuVar, or $null.
+function Get-DmxHaikuWritten($state) {
+    if ((Get-DmxField $state 'haiku_added') -ne $true) { return $null }
+    $v = Get-DmxField $state 'haiku_value'
+    if ($v -is [string] -and $v) { return $v }
+    return $DmxHaikuFirst
+}
+# The first 12 hex digits of SHA-256 of a Console key; $null for anything else.
+function Get-DmxKeyCheck($v) {
+    if (-not (Test-DmxConsole $v)) { return $null }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $b = $sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($v.Trim())) } finally { $sha.Dispose() }
+    return [BitConverter]::ToString($b, 0, 6).Replace('-', '').ToLowerInvariant()
+}
+# $v is the key that the installer wrote (state files of earlier installers do not say which it was).
+function Test-DmxWritten($state, $v) {
+    $c = Get-DmxKeyCheck $v
+    return ($null -ne $c -and (Get-DmxField $state 'key_check') -ceq $c)
+}
+# The value of a credential, switch or address in a settings object.
+function Get-DmxSpot($o, [string]$k) {
+    if ($k -ne $DmxHelper) { $o = Get-DmxField $o 'env' }
+    return ,(Get-DmxField $o $k)
+}
+# The variables that hold the key the installer wrote. Without key_check: the one that the state file or, without a state file,
+# a Console key says.
+function Get-DmxOurKeys($state, $ev) {
+    if (Get-DmxField $state 'key_check') {
+        return @(@($DmxToken, $DmxOldKey) | Where-Object { Test-DmxWritten $state (Get-DmxField $ev $_) })
+    }
+    if ($null -ne $state) { $moved = (Get-DmxField $state 'key_var') -ceq $DmxToken } else { $moved = Test-DmxConsole (Get-DmxField $ev $DmxToken) }
+    if ($moved) { $k = $DmxToken } else { $k = $DmxOldKey }
+    return @(@($k) | Where-Object { Test-DmxConsole (Get-DmxField $ev $_) })
+}
+function Get-DmxFirstBackup($state) {
+    $src = Get-DmxField $state 'first_backup'
+    if ($src -is [string] -and $src) { try { return (Read-DmxJsonFile $src).Obj } catch { } }
+    return $null
+}
+# What an installer took out (Taken), and what really stood together in the file then (First). Installers before 2026-12-28 add
+# later values to the first. The second is a copy that they leave alone or, when they began the record, the first backup.
+function Get-DmxRecord($state) {
+    $first = Get-DmxField $state 'record'
+    if (-not (Test-DmxObj $first)) { $first = Get-DmxFirstBackup $state }
+    $rec = New-DmxObj
+    foreach ($k in @('ANTHROPIC_BASE_URL', $DmxOldKey) + $DmxConflictEnv + @($DmxHelper)) {
+        if ($k -eq $DmxHelper) { $v = Get-DmxField (Get-DmxField $state 'prev_settings') $k } else { $v = Get-DmxField (Get-DmxField $state 'prev_env') $k }
+        if ($k -eq $DmxToken -and (Test-DmxWritten $state $v)) {
+            # Our own key: the person's only if it stood there then. An older installer that runs over this one records it, too.
+            if ((Get-DmxSpot $first 'ANTHROPIC_BASE_URL') -ceq (Get-DmxField $state 'gateway')) { $v = $null } else { $v = Get-DmxSpot $first $k }
+        }
+        if ($null -ne $v -and ($k -ne 'ANTHROPIC_BASE_URL' -or $v)) { $rec[$k] = $v }
+    }
+    return @{ Taken = $rec; First = $first }
+}
+function Test-DmxHolds($o, $values) {
+    if (-not (Test-DmxObj $o)) { return $false }
+    foreach ($k in $values.Keys) { if (-not (Test-DmxSame (Get-DmxSpot $o $k) $values[$k])) { return $false } }
+    return $true
+}
+# These values like a settings file.
+function New-DmxShaped($values) {
+    $o = New-DmxObj
+    $o['env'] = New-DmxObj
+    foreach ($k in $values.Keys) { if ($k -eq $DmxHelper) { $o[$k] = $values[$k] } else { $o['env'][$k] = $values[$k] } }
+    return $o
+}
+# One file that has these earlier values: the first backup, else a new file next to the settings file.
+function Get-DmxEarlierFile([string]$path, $state, $values) {
+    if (Test-DmxHolds (Get-DmxFirstBackup $state) $values) { return @{ Path = $state['first_backup']; New = $false } }
+    return @{ Path = (Backup-DmxFile $path ([DmxJson]::Dump((New-DmxShaped $values), $false))); New = $true }
 }
 function Test-DmxReminder($h) {
     if (-not (Test-DmxObj $h)) { return $false }
@@ -557,7 +697,7 @@ function Set-DmxField($d, [string]$k, $v) {
 # ---- end of shared code ----
 
 $DmxReminderSource = @'
-# Dromonex reminder (Claude Code PostToolUse hook, Windows PowerShell 5.1 or PowerShell 7).
+# Dromonex reminder (Claude Code PostToolUse hook for Windows; tested in Windows PowerShell 5.1).
 # When one tool output is longer than your free single-output limit, it shows one line to the user.
 # It sends nothing to the model, never blocks the tool and always exits 0.
 # Settings: reminder.json next to this file ({"limit": N, "message": "...{n}...{limit}..."}, written by the installer).
@@ -834,14 +974,19 @@ function Invoke-DmxInstall {
     $cur = Get-DmxField $ev 'ANTHROPIC_BASE_URL'
     $stGw = Get-DmxField $state 'gateway'
     $conflict = ($null -ne $cur) -and ($cur -ne '') -and ($cur -cne $gw) -and ($cur -cne $stGw)
-    $others = @($DmxConflictEnv | Where-Object { Test-DmxActive (Get-DmxField $ev $_) })
+    $tok = Get-DmxField $ev $DmxToken
+    $others = @($DmxConflictEnv | Where-Object { (Test-DmxActive (Get-DmxField $ev $_)) -and -not ($_ -eq $DmxToken -and (Test-DmxConsole $tok)) })
     $helper = $null -ne (Get-DmxField $s $DmxHelper)
+    # The first record stays, as it is, while our address stands there, or none and the key that the installer wrote. What is
+    # found then came later: it is taken out and is only in the backup.
+    $atOurs = -not (Test-DmxFree $cur) -and (($cur -ceq $gw) -or ($cur -ceq $stGw))
+    $keep = (Test-DmxObj (Get-DmxField $state 'prev_env')) -and ($atOurs -or ((Test-DmxFree $cur) -and (Test-DmxWritten $state $tok)))
     $auto = [bool]$env:DROMONEX_API_KEY
     if ($conflict -or $others.Count -gt 0 -or $helper) {
         if ($conflict) { Write-Host ((T 'base_conflict') -f $cur, $gw) }
         if ($others.Count -gt 0) { Write-Host ((T 'env_conflict') -f ($others -join ', ')) }
         if ($helper) { Write-Host (T 'helper_conflict') }
-        Write-Host (T 'conflict_undo')
+        if ($keep) { Write-Host (T 'conflict_backup') } else { Write-Host (T 'conflict_undo') }
         if (-not $Replace) {
             $ok = $false
             if (-not $auto -and -not [Console]::IsInputRedirected) {
@@ -869,28 +1014,65 @@ function Invoke-DmxInstall {
     # 4. The new settings
     $ns = New-DmxObj
     if ($state) { foreach ($k in @($state.Keys)) { $ns[$k] = $state[$k] } }
-    $oldPrev = Get-DmxField $ns 'prev_env'
-    $pe = New-DmxObj
-    if (Test-DmxObj $oldPrev) { foreach ($k in @($oldPrev.Keys)) { $pe[$k] = $oldPrev[$k] } }
-    # Recorded again whenever the current value is not ours, so a value set after an earlier install is not lost.
-    if (-not (Test-DmxObj $oldPrev) -or (($cur -cne $gw) -and ($cur -cne $stGw))) {
-        $pb = $null
-        if ($null -ne $cur -and $cur -ne '' -and $cur -cne $gw) { $pb = $cur }
-        $pe['ANTHROPIC_BASE_URL'] = $pb
-        $pe['ANTHROPIC_API_KEY'] = Get-DmxField $ev 'ANTHROPIC_API_KEY'
+    $oldKey = Get-DmxField $ev $DmxOldKey
+    if ($ev.Contains($DmxOldKey)) { $ev.Remove($DmxOldKey) }
+    # Our own key stood there.
+    $moved = (Test-DmxWritten $state $oldKey) -or ($keep -and (Get-DmxField $ns 'key_var') -cne $DmxToken)
+    $isKey = Test-DmxConsole $tok
+    $replaced = $isKey -and ($tok.Trim() -cne $key)
+    $recorded = $false
+    $onlyBackup = $keep
+    $dropped = New-DmxObj
+    $file = $null
+    $rec = Get-DmxRecord $state
+    if ($keep) {
+        # of an older installer; its first backup may be deleted later
+        if (-not $ns.Contains('record') -and (Test-DmxHolds $rec.First $rec.Taken)) { $ns['record'] = New-DmxShaped $rec.Taken }
+    } else {
+        # The record starts anew from what the file holds now.
+        $pe = New-DmxObj
+        $pe['ANTHROPIC_BASE_URL'] = $null
+        if ($null -ne $cur -and $cur -ne '' -and $cur -cne $gw) { $pe['ANTHROPIC_BASE_URL'] = $cur }
+        $pe[$DmxOldKey] = $null
+        if (-not $moved) { $pe[$DmxOldKey] = $oldKey }
+        # A Console key in ANTHROPIC_AUTH_TOKEN next to Dromonex's address, or written by the installer, is not the person's own.
+        if ($null -ne $tok -and -not ($isKey -and ($atOurs -or (Test-DmxWritten $state $tok)))) { $pe[$DmxToken] = $tok; $recorded = $replaced }
+        foreach ($k in $others) { $pe[$k] = $ev[$k] }
+        $new = New-DmxObj
+        $new['env'] = $pe
+        if ($helper) { $new[$DmxHelper] = $s[$DmxHelper] }
+        foreach ($k in $rec.Taken.Keys) {
+            $v = $rec.Taken[$k]
+            if (-not (Test-DmxFree $v) -and -not (Test-DmxSame (Get-DmxSpot $new $k) $v)) { $dropped[$k] = $v }
+        }
+        if ($dropped.Count -gt 0) { $file = Get-DmxEarlierFile $path $state $dropped }
+        $ns['prev_env'] = $pe
+        $ns['record'] = $new
+        foreach ($k in 'prev_settings', 'first_backup') { if ($ns.Contains($k)) { $ns.Remove($k) } }
+        if ($helper) { $ps = New-DmxObj; $ps[$DmxHelper] = $s[$DmxHelper]; $ns['prev_settings'] = $ps }
     }
-    foreach ($k in $others) { $pe[$k] = $ev[$k]; $ev.Remove($k) }
-    $ns['prev_env'] = $pe
-    if ($helper) {
-        $oldPs = Get-DmxField $ns 'prev_settings'
-        $ps = New-DmxObj
-        if (Test-DmxObj $oldPs) { foreach ($k in @($oldPs.Keys)) { $ps[$k] = $oldPs[$k] } }
-        $ps[$DmxHelper] = $s[$DmxHelper]
-        $s.Remove($DmxHelper)
-        $ns['prev_settings'] = $ps
-    }
+    foreach ($k in $others) { $ev.Remove($k) }
+    if ($helper) { $s.Remove($DmxHelper) }
     Set-DmxField $ev 'ANTHROPIC_BASE_URL' $gw
-    Set-DmxField $ev 'ANTHROPIC_API_KEY' $key
+    Set-DmxField $ev $DmxToken $key
+    # Our own line for the background model is brought up to date; a value of the person's own stays, in the file or outside.
+    $now = Get-DmxField $ev $DmxHaikuVar
+    $wrote = Get-DmxHaikuWritten $ns
+    $haikuMsg = $null
+    if ($null -eq $now -or ($null -ne $wrote -and $now -is [string] -and $now -ceq $wrote)) {
+        $outside = [string][Environment]::GetEnvironmentVariable($DmxHaikuVar)
+        if ($outside.Trim() -and ($null -eq $now -or $outside -cne $wrote)) {
+            $ev.Remove($DmxHaikuVar)
+            $ns['haiku_added'] = $false
+            $ns.Remove('haiku_value')
+            $haikuMsg = T 'ch_haiku_outside'
+        } else {
+            if ($now -cne $DmxHaiku) { $haikuMsg = (T 'ch_haiku') -f $DmxHaiku }
+            Set-DmxField $ev $DmxHaikuVar $DmxHaiku
+            $ns['haiku_added'] = $true
+            $ns['haiku_value'] = $DmxHaiku
+        }
+    } else { $ns['haiku_added'] = [bool](Get-DmxField $ns 'haiku_added') }
     $lines = Get-DmxHeaderLines (Get-DmxField $ev 'ANTHROPIC_CUSTOM_HEADERS') 'x-dmx-key:'
     $lines.Insert(0, 'x-dmx-key: ' + $c)
     Set-DmxField $ev 'ANTHROPIC_CUSTOM_HEADERS' ([string]::Join("`n", $lines.ToArray()))
@@ -933,6 +1115,8 @@ function Invoke-DmxInstall {
     [void]$ptu.Add($e)
     Set-DmxField $s 'hooks' $hooks
     $ns['version'] = [DmxNum]::new('1')
+    $ns['key_var'] = $DmxToken
+    $ns['key_check'] = Get-DmxKeyCheck $key
     $ns['gateway'] = $gw
     $ns['lang'] = $L
 
@@ -947,7 +1131,7 @@ function Invoke-DmxInstall {
     $backup = $null
     if ($r.Exists) {
         $backup = Backup-DmxFile $path
-        if (-not $ns.Contains('first_backup')) { $ns['first_backup'] = $backup }
+        if (-not $keep) { $ns['first_backup'] = $backup }
     } elseif (-not [IO.Directory]::Exists($cfg)) {
         [void][IO.Directory]::CreateDirectory($cfg)
     }
@@ -958,25 +1142,35 @@ function Invoke-DmxInstall {
     Write-Host ''
     Write-Host ((T 'done') -f $path)
     Write-Host ((T 'ch_env') -f $gw)
-    if ($conflict) { Write-Host ((T 'ch_replaced') -f $cur) }
+    if ($onlyBackup) { $tail = T 'ch_in_backup' } else { $tail = T 'ch_goes_back' }
+    if ($conflict) { Write-Host ((T 'ch_replaced') -f $cur, $tail) }
     $removed = @($others)
+    if ($recorded) { $removed = @($DmxToken) + $removed }
     if ($helper) { $removed += $DmxHelper }
-    if ($removed.Count -gt 0) { Write-Host ((T 'ch_removed') -f ($removed -join ', ')) }
+    if ($removed.Count -gt 0) { Write-Host ((T 'ch_removed') -f ($removed -join ', '), $tail) }
+    if ($oldKey) { if ($moved) { Write-Host (T 'ch_key_moved') } else { Write-Host ((T 'ch_key_kept') -f $tail) } }
+    # not recorded: the earlier key is only in the backup
+    if ($replaced -and -not $recorded) { Write-Host (T 'ch_key_replaced') }
+    if ($file) { Write-Host ((T 'ch_dropped') -f (@($dropped.Keys) -join ', '), $file.Path) }
+    if ($haikuMsg) { Write-Host $haikuMsg }
     Write-Host $wmsg
     Write-Host (T 'ch_precompact')
     if ($lim -eq 0) { Write-Host (T 'ch_reminder_none') }
     else { Write-Host ((T 'ch_reminder') -f $lim.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)) }
     Write-Host ((T 'ch_files') -f $dir)
-    if ($backup) { Write-Host ((T 'backup') -f $backup); Write-Host (T 'backup_note') } else { Write-Host (T 'no_backup') }
+    if ($backup) { Write-Host ((T 'backup') -f $backup) } else { Write-Host (T 'no_backup') }
+    if ($backup -or $file) { Write-Host (T 'backup_note') }
     Write-Host ''
     Write-Host (T 'undo')
     Write-Host ("  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Dromonex/dromonex/main/uninstall.ps1))) -Lang " + $L)
     Write-Host ''
-    $shell = @(@('ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL') + $DmxConflictEnv | Select-Object -Unique | Where-Object {
+    # ANTHROPIC_AUTH_TOKEN outside the file does not matter: the value in the file wins.
+    $shell = @(@('ANTHROPIC_BASE_URL') + $DmxConflictEnv | Where-Object { $_ -ne $DmxToken } | Where-Object {
         $v = [Environment]::GetEnvironmentVariable($_)
         ($_ -eq 'ANTHROPIC_BASE_URL' -and $v -and $v -cne $gw) -or ($_ -ne 'ANTHROPIC_BASE_URL' -and (Test-DmxActive $v))
     })
     if ($shell.Count -gt 0) { Write-Host ''; Write-Host ((T 'shell_env') -f ($shell -join ', ')) }
+    if (([string]$env:ANTHROPIC_API_KEY).Trim()) { Write-Host ''; Write-Host (T 'key_outside') }
     Write-Host ''
     Write-Host (T 'restart')
     Write-Host (T 'first_time')

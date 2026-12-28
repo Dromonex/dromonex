@@ -100,7 +100,11 @@ The installer asks for your invite code and your API key without showing them, t
 
 - makes a timestamped backup of your Claude Code settings file (`~/.claude/settings.json`, or the one in
   `CLAUDE_CONFIG_DIR`), next to it;
-- adds `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` and `ANTHROPIC_CUSTOM_HEADERS` (your invite code) under `env`;
+- adds `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (your API key) and `ANTHROPIC_CUSTOM_HEADERS` (your invite code) under
+  `env`;
+- adds `ANTHROPIC_DEFAULT_HAIKU_MODEL` = `claude-haiku-5-5` there, unless you already chose a model there or in your
+  environment: with the key in `ANTHROPIC_AUTH_TOKEN`, Claude Code would otherwise use your main model, which costs far more,
+  for small background tasks such as titles and summaries of fetched pages;
 - sets `autoCompactWindow` to 200000, unless you already chose a value;
 - adds a `PreCompact` hook with compaction instructions;
 - adds a small local reminder (a `PostToolUse` hook): when one tool output is longer than your free limit, you see
@@ -112,15 +116,29 @@ The installer asks for your invite code and your API key without showing them, t
   about 0.3 seconds to each tool call, plus the gateway's answer time once per session;
 - keeps every other setting and hook you have. Running it again does not add anything twice.
 
-If your settings already have a different `ANTHROPIC_BASE_URL`, or `ANTHROPIC_AUTH_TOKEN`, a cloud provider switch
-(`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, ...) or `apiKeyHelper`, which would keep your API key or
+If your settings file already has a different `ANTHROPIC_BASE_URL`, another service's token in `ANTHROPIC_AUTH_TOKEN`, a cloud
+provider switch (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, ...) or `apiKeyHelper`, which would keep your API key or
 Dromonex from being used, it lists them and asks before replacing or removing them (the uninstaller puts them back).
-If one of these is set in your environment outside the settings file, it tells you; it does not change that.
+An Anthropic API key of your own in the settings file, in `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, is taken out without
+a question, so that the file holds only one key, and put back by the uninstaller; if you had set up Dromonex by hand, the key
+that stood in `ANTHROPIC_AUTH_TOKEN` is replaced and is then only in the backup. So is what you add later, if you run the
+installer again.
+If another address, a provider switch or an `ANTHROPIC_API_KEY` is set in your environment outside the settings file, it tells
+you; it does not change that.
+
+With the key in `ANTHROPIC_AUTH_TOKEN`, Claude Code cannot fetch Anthropic's feature flags, so
+[some features](https://code.claude.com/docs/en/env-vars#features-that-need-feature-flag-fetching) can be missing, and `/fast` is
+off unless you set `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1`.
+
+An earlier version of this installer put your key into `ANTHROPIC_API_KEY`. In the terminal that setup keeps working. Only if
+you use the extension for VS Code, run the installer again: the key moves to `ANTHROPIC_AUTH_TOKEN`, which the extension uses
+at once.
+
 On macOS and Linux the settings file is made readable by you only, because it holds your key. The macOS/Linux script
 needs python3 or Node.js (on macOS it can also use the built-in osascript).
 
-Restart Claude Code afterwards: sessions that were already open keep the old settings. The first time, Claude Code may
-ask whether to use the API key from your settings: answer yes.
+Restart Claude Code afterwards: sessions that were already open keep the old settings. You do not need to sign in: Claude
+Code in the terminal and its extension for VS Code both use the key from your settings.
 
 Options: `-Limit` / `--limit` (the limit the reminder assumes until the gateway says otherwise; 0, the default,
 means no limit) and `-Contact` / `--contact` set what the reminder says, `-Gateway` / `--gateway` the Dromonex
@@ -130,6 +148,8 @@ For automation only, the invite code and the key can come from the environment v
 
 ### Uninstall
 
+Use the uninstaller rather than deleting the lines by hand: it also puts back what was there before.
+
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Dromonex/dromonex/main/uninstall.ps1)))
 ```
@@ -138,9 +158,11 @@ For automation only, the invite code and the key can come from the environment v
 curl -fsSL https://raw.githubusercontent.com/Dromonex/dromonex/main/uninstall.sh | sh
 ```
 
-It removes exactly what the installer added, puts back the settings it replaced or removed, keeps everything else,
-and makes a backup first. Backups next to the settings file can contain API keys; delete them when you no longer need
-them.
+It makes a backup first, then removes what the installer added, your API key included (it is in the backup), and puts back what
+was there before. Everything else stays. If you have changed the address (`ANTHROPIC_BASE_URL`), a key or a cloud provider switch
+by hand since, it may leave the keys that are there and not put the earlier values back, so that no key is sent to the wrong
+place. It then tells you which file has the earlier values, and where a key is still left. Backups next to the settings file can
+contain API keys; delete them when you no longer need them.
 
 ---
 
