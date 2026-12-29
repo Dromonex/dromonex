@@ -13,9 +13,13 @@ There are two ways to use it with Claude Code:
 
 You need only one of them: the gateway setup already covers long file reads.
 
-**Your invite code.** Dromonex is in a free test. Both ways need an invite code of your own: sign up at
-https://account.dromonex.com/signup, confirm your email address, and copy the code (it is shown once). On the same site you
-see what you have saved this month, and you can pause the code or replace it.
+## Your invite code
+
+Dromonex is in a free test. Both ways need an invite code: sign up at https://account.dromonex.com/signup, confirm your
+email address, and copy your code (it is shown once; if you lose it, make a new one there). On the same site you see what
+you have saved this month, and you can pause the code or replace it.
+
+### Shared code
 
 To try Dromonex before you sign up, use the shared code. It works for both ways until we announce its end on
 https://dromonex.com/, at least 30 days ahead:
@@ -24,7 +28,9 @@ https://dromonex.com/, at least 30 days ahead:
 dmx_hRfDyoyBeBH9aLPspclSxkxSRtNrB86lgM8CggIhliQ
 ```
 
-**Shared server.** Dromonex runs on one small shared server. When many people use it at the same time, requests wait
+## One shared server
+
+Dromonex runs on one small shared server. When many people use it at the same time, requests wait
 their turn, so Claude Code can be slower. With the plugin, a file is read the normal way when Dromonex is busy or
 cannot be reached. With the gateway setup, if a wait gets too long, Dromonex answers "busy" and Claude Code retries on
 its own; nothing is sent to Anthropic while a request waits, so you are not billed for it. You always use your own
@@ -73,7 +79,8 @@ What it does, and what it sends:
   system's language is Chinese; `DMX_LANG` (`en`, `zh-TW` or `zh-CN`) sets it yourself.
 
 Tested on Windows: with Claude Code 2.1.346; version 0.2.0 with 2.1.358 in the terminal and in the VS Code extension; version
-0.3.0 with 2.1.358 in the terminal. Not yet tested on real macOS or Linux machines: if it does not work there, please tell us at service@dromonex.com.
+0.3.0 with 2.1.358 in the terminal. Not yet tested on real macOS or Linux machines: if it does not work there, please tell us
+at service@dromonex.com.
 
 To remove it, in Claude Code:
 
