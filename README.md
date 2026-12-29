@@ -1,15 +1,15 @@
 # Dromonex for Claude Code
 
-Run AI on fewer tokens. Dromonex is a relay service: the long documents, logs and web pages your AI reads are sent in
-a way that uses fewer tokens. Website: https://dromonex.com/
+Run AI on fewer tokens. Dromonex is a relay service: the long documents and logs your AI reads are sent in a way that
+uses fewer tokens. Website: https://dromonex.com/
 
 There are two ways to use it with Claude Code:
 
 - **The plugin** (new): Claude reads long text files (notes, logs, articles, docs) through Dromonex, for fewer
   tokens than a whole-file Read. It works with a Claude subscription or an API key.
-- **The gateway setup**: Claude Code's requests go through Dromonex, which uses fewer tokens on long documents, logs
-  and web pages; code and short content are passed on as they are. It needs an Anthropic Console API key; a Claude
-  subscription sign-in does not work with it.
+- **The gateway setup**: Claude Code's requests go through Dromonex, which uses fewer tokens on long documents and
+  long command output; code and short content are passed on as they are. It needs an Anthropic Console API key; a
+  Claude subscription sign-in does not work with it.
 
 You need only one of them: the gateway setup already covers long file reads.
 
