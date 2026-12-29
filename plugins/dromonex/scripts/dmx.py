@@ -9,7 +9,7 @@
                              saving, which needs the server's memory)
 
 read_doc reads one text file of the project and sends its text (with the question and the file's name, never its
-folder) to the Dromonex gateway, POST /dmx/read_doc, with the member's invite key in x-dmx-key. When the gateway
+folder) to the Dromonex gateway, POST /dmx/read_doc, with the member's Dromonex key in x-dmx-key. When the gateway
 converts it, read_doc returns the gateway's content, which costs fewer tokens than the text. In every other case (not converted, no key, any gateway
 or network failure) it returns the file's own text, so a read never fails because of the gateway; a busy or
 restarting gateway is first tried again, at most twice and within TOTAL_WAIT seconds in all. Login and chat
@@ -25,10 +25,15 @@ asks for it (NOTE_TTL seconds at most) and shown once. It is a hook's systemMess
 nothing more is sent for it and nothing is written. A gateway that names no number: no line. The idea of the line is
 from Token Monitor (github.com/Javis603/token-monitor, MIT); no code from it is used.
 
-When the gateway does not take the invite code (a typing mistake, a code that was replaced, paused or has ended), the same
-hook says so, once, and the Read check leaves every Read alone until a code works again.
+When the gateway does not take the Dromonex key (a typing mistake, a key that was replaced, paused or has ended), the same
+hook says so, once, and the Read check leaves every Read alone until a key works again.
 
-Settings (environment): DMX_KEY, the invite key (else the install prompt's value, else the first line of
+Only a value with the form of a Dromonex key (KEY_FORM: dmx_ in front) ever leaves this computer. Anything else, above all an
+Anthropic API key pasted into the wrong field, is stopped here: it is not sent, not shown and not logged, every Read goes on as
+usual, and the user is told once per session, at the first Read. (Claude Code itself keeps what was typed into its dialog, in its own
+credential store, until another value is entered: a plugin cannot check it there.)
+
+Settings (environment): DMX_KEY, the Dromonex key (else the install prompt's value, else the first line of
 ~/.dromonex/key); DMX_URL, the gateway (default https://gw.dromonex.com; plain http only to this machine); DMX_LOG,
 a file for one JSON line per call with numbers only (never text, names, paths or the key); nothing is logged without
 it. DMX_SHOW_SAVED=0 (or false, no, off) turns the saving's line off; DMX_LANG (en, zh-TW, zh-CN) sets its language,
@@ -37,6 +42,7 @@ import gzip
 import json
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -45,7 +51,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 GATEWAY = "https://gw.dromonex.com"
 ENDPOINT = "/dmx/read_doc"
 TIMEOUT = 35            # seconds per socket wait; the gateway waits at most 25 s for a conversion (DOC_WAIT)
@@ -111,14 +117,33 @@ NOTE_TEXT = {"en": "Dromonex: about {n} tokens saved on this file (estimate)",
              "zh-TW": "Dromonex：這份約省下 {n} token（估計）",
              "zh-CN": "Dromonex：这份约省下 {n} token（估计）"}
 OFF_WORDS = ("0", "false", "no", "off")
-# The gateway does not take the invite code: said once, and Reads are left alone from then on (CODE)
+# The gateway does not take the Dromonex key: said once, and Reads are left alone from then on (CODE)
 REFUSED = ("http-401", "http-403")
-REFUSED_TEXT = {"en": "Dromonex: your invite code was not accepted, so files are read the normal way. Get a code at "
+REFUSED_TEXT = {"en": "Dromonex: your Dromonex key was not accepted, so files are read the normal way. Get a key at "
                       "https://account.dromonex.com and enter it with /plugin configure dromonex@dromonex",
-                "zh-TW": "Dromonex：你的邀請碼沒有被接受，所以檔案照平常的方式讀。到 https://account.dromonex.com 拿邀請碼，"
+                "zh-TW": "Dromonex：你的 Dromonex 金鑰沒有被接受，所以檔案照平常的方式讀。到 https://account.dromonex.com 拿金鑰，"
                          "再用 /plugin configure dromonex@dromonex 輸入。",
-                "zh-CN": "Dromonex：你的邀请码没有被接受，所以文件照平常的方式读。到 https://account.dromonex.com 拿邀请码，"
+                "zh-CN": "Dromonex：你的 Dromonex 密钥没有被接受，所以文件照平常的方式读。到 https://account.dromonex.com 拿密钥，"
                          "再用 /plugin configure dromonex@dromonex 输入。"}
+# What a Dromonex key looks like (the trial key and everybody's own). Nothing else is ever sent (own_key).
+KEY_FORM = re.compile(r"dmx_[A-Za-z0-9_-]{8,200}")
+# Something else is entered: what it is ("anthropic", "wrong"), what happened, and what to do ("plugin": it came from Claude Code's
+# dialog; "own": from {where}). Never the value itself.
+WRONG_TEXT = {
+    "en": {"anthropic": "Dromonex: an Anthropic API key is entered where your Dromonex key belongs. ",
+           "wrong": "Dromonex: what is entered as your Dromonex key is not one. ",
+           "what": "It was stopped on your computer and not sent anywhere; files are read the normal way. ",
+           "plugin": "Run /plugin configure dromonex@dromonex and enter your Dromonex key (it starts with dmx_); that replaces "
+                     "what is there now.",
+           "own": "Put your Dromonex key (it starts with dmx_) into {where} instead."},
+    "zh-TW": {"anthropic": "Dromonex：Dromonex 金鑰那一格填成 Anthropic API 金鑰了。", "wrong": "Dromonex：填的不是 Dromonex 金鑰。",
+              "what": "已經在你的電腦上擋下，沒有送出去；檔案照平常的方式讀。",
+              "plugin": "請執行 /plugin configure dromonex@dromonex，改填你的 Dromonex 金鑰（dmx_ 開頭），原本填的就會換掉。",
+              "own": "請把 {where} 換成你的 Dromonex 金鑰（dmx_ 開頭）。"},
+    "zh-CN": {"anthropic": "Dromonex：Dromonex 密钥那一栏填成 Anthropic API 密钥了。", "wrong": "Dromonex：填的不是 Dromonex 密钥。",
+              "what": "已经在你的电脑上拦下，没有发送出去；文件照平常的方式读。",
+              "plugin": "请运行 /plugin configure dromonex@dromonex，改填你的 Dromonex 密钥（dmx_ 开头），原来填的就会换掉。",
+              "own": "请把 {where} 换成你的 Dromonex 密钥（dmx_ 开头）。"}}
 
 
 def est_tokens(s):
@@ -198,23 +223,46 @@ def read_text(path):
     return normalise(raw.decode("utf-8", errors="strict")), False
 
 
-def invite_key():
-    """The invite key: DMX_KEY (the user's own variable), DMX_PLUGIN_KEY (the install prompt's value, which
-    .mcp.json gives the MCP server under this name so that it never replaces a DMX_KEY the user set: the hook sees
-    the user's variable, and both must use the same key), CLAUDE_PLUGIN_OPTION_DMX_KEY (the install prompt's value as
-    Claude Code gives it to a hook), else the first non-empty line of ~/.dromonex/key; "" when none is set. An empty
-    value or one left as an unfilled ${...} counts as unset. Never printed or logged."""
+def entered():
+    """What is set as the Dromonex key, as (where, value): DMX_KEY (the user's own variable), DMX_PLUGIN_KEY (the install
+    prompt's value, which .mcp.json gives the MCP server under this name so that it never replaces a DMX_KEY the user set: the
+    hook sees the user's variable, and both must use the same key), CLAUDE_PLUGIN_OPTION_DMX_KEY (the install prompt's value as
+    Claude Code gives it to a hook), the first non-empty line of ~/.dromonex/key. An empty value or one left as an unfilled
+    ${...} counts as unset."""
     for name in ("DMX_KEY", "DMX_PLUGIN_KEY", "CLAUDE_PLUGIN_OPTION_DMX_KEY"):
         k = (os.environ.get(name) or "").strip()
         if k and not k.startswith("${"):
-            return k
+            yield (name if name == "DMX_KEY" else "plugin"), k
     try:
         for line in (Path.home() / ".dromonex" / "key").read_text("utf-8").splitlines():
             if line.strip():
-                return line.strip()
+                yield "~/.dromonex/key", line.strip()
+                break
     except (OSError, ValueError):
         pass
-    return ""
+
+
+def is_key(value):
+    """True for something that has the form of a Dromonex key and holds no Anthropic key (two keys pasted in one go)."""
+    return bool(KEY_FORM.fullmatch(value)) and "sk-ant" not in value.lower()
+
+
+def key_state():
+    """(key, form, where). The first value that has the form of a Dromonex key: (it, "ok", its place). None has it: ("", form of the
+    first one, its place), where form is "anthropic" for a value that holds an Anthropic key and "wrong" for anything else. Nothing
+    is set: ("", "none", ""). A value of another form is never returned, so nothing can send, show or log it."""
+    other = ("", "none", "")
+    for where, value in entered():
+        if is_key(value):
+            return value, "ok", where
+        if other[1] == "none":
+            other = "", "anthropic" if "sk-ant" in value.lower() else "wrong", where
+    return other
+
+
+def own_key():
+    """The Dromonex key, or "" when none is set or something else is entered. Never printed or logged."""
+    return key_state()[0]
 
 
 def gateway_url():
@@ -230,7 +278,7 @@ def gateway_url():
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect is never followed: urllib would resend the invite key to the new address. It ends as http-3xx."""
+    """A redirect is never followed: urllib would resend the Dromonex key to the new address. It ends as http-3xx."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -259,6 +307,8 @@ def ask_gateway(text, question, title, key):
     A busy gateway (529) or a restarting one (502/503) is tried again after a short pause, at most twice, and only
     while RETRY_MIN_LEFT of the TOTAL_WAIT seconds are left. A retry is safe: a conversion still running at the
     gateway is joined, not started again."""
+    if not is_key(key):     # own_key gives nothing else; this is the last door
+        return None, "wrong-key", 0
     url = gateway_url()
     if url is None:
         return None, "no-url", 0
@@ -313,7 +363,8 @@ def converted_content(raw, suffix=""):
 
 NOTE_LOCK = threading.Lock()
 NOTES = []      # [time.monotonic(), file key, tokens saved], for the PostToolUse hook after read_doc
-CODE = {"refused": False, "told": False}    # what the gateway last said of the invite code, and whether the user knows
+CODE = {"refused": False, "told": False}    # what the gateway last said of the Dromonex key, and whether the user knows
+WRONG = {"told": False}                     # whether the user knows that something else is entered
 
 
 def file_key(path):
@@ -340,7 +391,7 @@ def take(key):
 
 
 def heard(code):
-    """Keeps what an answer says of the invite code: refused, or taken. Every other failure says nothing of it."""
+    """Keeps what an answer says of the Dromonex key: refused, or taken. Every other failure says nothing of it."""
     code = code.split("+")[0]
     with NOTE_LOCK:
         if code in REFUSED:
@@ -350,12 +401,25 @@ def heard(code):
 
 
 def to_tell():
-    """True once after the gateway refused the invite code."""
+    """True once after the gateway refused the Dromonex key."""
     with NOTE_LOCK:
         if not CODE["refused"] or CODE["told"]:
             return False
         CODE["told"] = True
         return True
+
+
+def wrong_note():
+    """The line for the user when something other than a Dromonex key is entered: once per session, else None."""
+    _, form, where = key_state()
+    if form not in ("anthropic", "wrong"):
+        return None
+    with NOTE_LOCK:
+        if WRONG["told"]:
+            return None
+        WRONG["told"] = True
+    t = WRONG_TEXT[note_lang()]
+    return t[form] + t["what"] + (t["plugin"] if where == "plugin" else t["own"].format(where=where))
 
 
 def show_saved():
@@ -401,9 +465,12 @@ def note_lang():
 
 def note_verdict(raw):
     """(out, why) for the PostToolUse hook after read_doc (read_check with NOTE_FIELD): {"systemMessage": the line}
-    when read_doc kept a saving for this file, or when the gateway did not take the invite code (once), else {}. why: a
-    fixed code (for the log). Never raises."""
+    when read_doc kept a saving for this file, when the gateway did not take the Dromonex key or when something else is entered
+    (both once), else {}. why: a fixed code (for the log). Never raises."""
     try:
+        wrong = wrong_note()
+        if wrong:
+            return {"systemMessage": wrong}, "wrong-key"
         if to_tell():
             return {"systemMessage": REFUSED_TEXT[note_lang()]}, "bad-code"
         if not show_saved():
@@ -474,7 +541,7 @@ def read_doc(arguments, rec=None):
     if too_big or text is None:
         return [{"type": "text", "text": TOO_LONG}], True, "too-big"
     content, code, saved = None, "local", 0
-    key = invite_key()
+    key = own_key()
     if key and uploadable(path) and MIN_CHARS <= len(text) <= MAX_CHARS:
         content, code, saved = ask_gateway(text, question, path.name, key)
         heard(code)
@@ -561,7 +628,7 @@ def handle(msg):
 
 def serve():
     via = os.environ.get("DMX_VIA") or "direct"
-    log({"event": "start", "version": VERSION, "key_set": bool(invite_key()), "url_ok": gateway_url() is not None,
+    log({"event": "start", "version": VERSION, "key_set": bool(own_key()), "key_form": key_state()[1], "url_ok": gateway_url() is not None,
          "via": via if via in VIAS + ("direct",) else "other", "py": "%d.%d" % sys.version_info[:2]})
     while True:
         line = sys.stdin.buffer.readline()
@@ -616,16 +683,20 @@ def shape(v):
     return {list: "list", dict: "dict"}.get(type(v), "other")
 
 
-def read_verdict(inp):
-    """(deny, why) for a Read with these arguments. deny is the hook's output that refuses a whole-file Read (no
+def read_verdict(inp, tell=True):
+    """(out, why) for a Read with these arguments. out is the hook's output that refuses a whole-file Read (no
     offset, limit or pages) of a long text document (HOOK_EXT, HOOK_MIN_CHARS to MAX_CHARS characters of strict
     UTF-8, inside the project folder, not secret-looking) while a key is set and not refused, and names read_doc in the
-    reason Claude sees; else None, and the Read goes ahead. why: a fixed code (for the log). Never raises."""
+    reason Claude sees; else None, and the Read goes ahead. When something other than a Dromonex key is entered, the first call of
+    the session gives the line that says so (tell; the Read goes ahead all the same). why: a fixed code (for the log). Never raises."""
     try:
+        if not own_key():
+            wrong = wrong_note() if tell else None
+            if wrong:
+                return {"systemMessage": wrong}, "wrong-key"
+            return None, "no-key" if key_state()[1] == "none" else "wrong-key"
         if any(not absent(inp.get(k)) for k in ("offset", "limit", "pages")):
             return None, "part"
-        if not invite_key():
-            return None, "no-key"
         if gateway_url() is None:
             return None, "no-url"
         if CODE["refused"]:
@@ -660,7 +731,7 @@ def hook():
         if data.get("tool_name") != "Read":
             return
         inp = data.get("tool_input")
-        out, _ = read_verdict(inp if isinstance(inp, dict) else {})
+        out, _ = read_verdict(inp if isinstance(inp, dict) else {}, tell=False)    # a new process each time: it would say it every time
     except Exception:  # noqa: BLE001  unreadable input: Read decides as usual
         return
     if out is not None:
